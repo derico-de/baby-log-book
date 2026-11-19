@@ -9,6 +9,11 @@ release moves that section under its version number.
 
 ## [Unreleased]
 
+### Added
+
+- The glossary defines the Contact Address: the one email a hosted Household
+  gives at sign-up, for service mail only and never a way in.
+
 ## [1.43.0] - 2026-10-29
 
 ### Changed

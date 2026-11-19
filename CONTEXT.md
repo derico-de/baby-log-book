@@ -241,8 +241,12 @@ The first month of a Plan, full-featured and free, begun without giving any paym
 _Avoid_: Free tier, freemium, demo
 
 **Payer**:
-The Parent whose email address and payment method back the Household's Plan. The email is a billing address, never a credential — every other Member remains email-free, and getting in is still a Claim Link. Any Parent becomes the Payer by entering their own payment details, which replaces the old ones.
+The Parent whose email address and payment method back the Household's Plan. The email is a billing address, never a credential — every other Member remains email-free, the only other address a hosted Household holds is its Contact Address, and getting in is still a Claim Link. Any Parent becomes the Payer by entering their own payment details, which replaces the old ones.
 _Avoid_: Account holder, owner, subscriber, billing admin
+
+**Contact Address**:
+The one email address a hosted Household gives at sign-up, so the service can reach it — a fee announced, an outage, an ending. Service mail only: never a credential, since getting in is still a Claim Link, and never the Payer's by default, since a Payer is whoever enters payment details and may give another address. It belongs to the Household rather than to a Member, so any Parent may change it. A self-hosted deployment has none.
+_Avoid_: Account email, login email, owner email, newsletter address
 
 **Lapsed**:
 The state of a hosted Household whose Plan has stopped — Trial over, charge failed past dunning, or cancellation reached its date. Sync pauses entirely; every Device keeps working from its own replica, the data stays safe, and Export keeps working until deletion. Shown to the family as hosting being *paused*, never as an error.
