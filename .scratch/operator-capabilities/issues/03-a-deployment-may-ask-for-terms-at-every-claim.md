@@ -16,3 +16,8 @@ Owes **ADR-0050** on landing, and a `CONTEXT.md` entry if the agreement needs a 
 - [ ] A Hub claims without terms.
 - [ ] Raising the version asks again at each Member's next Claim only — never signs anyone out.
 - [ ] The isolation fixture covers the new columns; `CHANGELOG.md` has its line.
+
+## Comments
+
+- **The box carries a consent, nothing else.** A consent may not share a tick with accepting terms (Art. 7(2) GDPR), so the configuration has two parts: the text beside the unticked box, and an optional plain line beside the claim button ("By joining you accept the [terms](…)") that has no box. Both are per locale, like the Announcement.
+- **Record the locale with the version and the instant**, so the record shows which words the person read.
