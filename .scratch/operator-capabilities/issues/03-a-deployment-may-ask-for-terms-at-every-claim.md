@@ -21,3 +21,4 @@ Owes **ADR-0050** on landing, and a `CONTEXT.md` entry if the agreement needs a 
 
 - **The box carries a consent, nothing else.** A consent may not share a tick with accepting terms (Art. 7(2) GDPR), so the configuration has two parts: the text beside the unticked box, and an optional plain line beside the claim button ("By joining you accept the [terms](…)") that has no box. Both are per locale, like the Announcement.
 - **Record the locale with the version and the instant**, so the record shows which words the person read.
+- **An optional withdrawal link.** Whoever agreed must be able to take it back as easily. When the deployment configures a withdrawal URL, Settings shows the Member's recorded agreement (which version, when) with a link to that URL, carrying the Household's label and the Member's id as query parameters. The app only links; what the deployment does with the request is its own business.
