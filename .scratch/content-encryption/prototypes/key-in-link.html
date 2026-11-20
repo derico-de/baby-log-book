@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE — the key in a link</title>
+<style>
+	:root { --ink:#1d2330; --soft:#5b6475; --line:#d9dde5; --bg:#f6f7f9; --card:#fff; --accent:#0b6e6e; --warn:#a4470b; }
+	* { box-sizing: border-box; }
+	body { margin:0; font:15px/1.5 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+	main { max-width:1100px; margin:0 auto; padding:24px 16px 80px; }
+	h1 { font-size:24px; margin:0 0 4px; }
+	h2 { font-size:17px; margin:32px 0 10px; }
+	h3 { font-size:14px; margin:0 0 6px; }
+	p { margin:6px 0; }
+	.lede { color:var(--soft); max-width:70ch; }
+	.proto { display:inline-block; font-size:12px; letter-spacing:.06em; color:var(--warn); border:1px solid var(--warn); border-radius:4px; padding:1px 6px; margin-bottom:8px; }
+	.grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); }
+	.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+	.card.gone { opacity:.5; }
+	.chip { display:inline-block; font-size:12px; border-radius:99px; padding:1px 8px; border:1px solid var(--line); margin:0 4px 4px 0; }
+	.chip.yes { border-color:var(--accent); color:var(--accent); }
+	.chip.no { border-color:var(--warn); color:var(--warn); }
+	ul { margin:6px 0 0; padding-left:18px; }
+	li { margin:2px 0; }
+	.sealed { font-family:ui-monospace, monospace; font-size:12px; color:var(--soft); word-break:break-all; }
+	table { border-collapse:collapse; width:100%; font-size:13px; }
+	th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+	th { color:var(--soft); font-weight:600; }
+	button { font:inherit; padding:6px 10px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; margin:0 6px 6px 0; }
+	button:hover:not(:disabled) { border-color:var(--accent); }
+	button:disabled { opacity:.4; cursor:not-allowed; }
+	button.step { border-color:var(--accent); color:var(--accent); font-weight:600; }
+	.tabs button[aria-selected="true"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+	.who { font-size:12px; color:var(--soft); text-transform:uppercase; letter-spacing:.05em; margin:10px 0 4px; }
+	.last { position:sticky; top:0; z-index:1; background:#e7f3f3; border-left:3px solid var(--accent); padding:8px 12px; border-radius:4px; margin:12px 0; min-height:40px; }
+	.notice { background:#fbf1e8; border-left:3px solid var(--warn); padding:8px 12px; border-radius:4px; margin:8px 0; }
+	.url { font-family:ui-monospace, monospace; font-size:12px; word-break:break-all; }
+	.url b { color:var(--accent); }
+	.wrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+<main>
+	<span class="proto">PROTOTYPE · THROWAWAY</span>
+	<h1>The key in a link</h1>
+	<p class="lede"><b>The question:</b> if a Household's key lives only on its phones and travels only inside its links, does that hold up through the Household's whole life: founding, inviting, a lost phone, a removed Member, a chat app that cuts the link short, every phone lost? And what does the server hold at each step?</p>
+	<p class="lede">The encryption on this page is real (AES-GCM in your browser). The server, the phones and the chat apps are simulated. Two things this page cannot test: whether real chat apps keep the part of a link after <code>#</code>, and where an installed iPhone app keeps what Safari stored. Those are ticket 03.</p>
+
+	<div class="last" id="last"></div>
+
+	<h2>What the server holds</h2>
+	<p class="lede">This is everything the operator, the hosting company or a thief with the database could read.</p>
+	<div class="card wrap" id="server"></div>
+
+	<h2>The phones</h2>
+	<div class="grid" id="devices"></div>
+
+	<h2>Links on their way</h2>
+	<p class="lede">The part in <b style="color:var(--accent)">green</b> is the key. A browser never sends it to the server.</p>
+	<div class="card" id="post"></div>
+
+	<h2>Guided walkthroughs</h2>
+	<div class="tabs" id="tabs"></div>
+	<div class="card" id="scenario"></div>
+
+	<h2>Free play</h2>
+	<p class="lede">Any action, in any order. A greyed-out button says why when you hover it.</p>
+	<div class="card" id="free"></div>
+	<button id="reset">Start over</button>
+</main>
+
+<script>
+/* ── The logic. Pure: no DOM in here. This part is meant to be lifted. ───── */
+const Sealing = (() => {
+	const enc = new TextEncoder(), dec = new TextDecoder();
+	const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+	const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+	const importKey = (k) => crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
+
+	/** What the server keeps reading. Everything else in a revision is sealed. */
+	const CLEAR = new Set(['type', 'baby_id', 'occurred_at', 'ended_at', 'deleted_at', 'merged_into']);
+
+	return {
+		newKey: () => b64(crypto.getRandomValues(new Uint8Array(32))),
+		split(fields) {
+			const clear = {}, secret = {};
+			for (const [k, v] of Object.entries(fields)) (CLEAR.has(k) ? clear : secret)[k] = v;
+			return { clear, secret };
+		},
+		/** `bind` ties the sealed part to its row, so it cannot be moved onto another. */
+		async seal(key, bind, secret) {
+			const n = crypto.getRandomValues(new Uint8Array(12));
+			const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: n, additionalData: enc.encode(bind) }, await importKey(key), enc.encode(JSON.stringify(secret)));
+			return { n: b64(n), c: b64(c) };
+		},
+		async open(key, bind, sealed) {
+			const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(sealed.n), additionalData: enc.encode(bind) }, await importKey(key), unb64(sealed.c));
+			return JSON.parse(dec.decode(p));
+		},
+		link: (path, token, key) => `https://log.example/${path}${token ? `?t=${token}` : ''}${key ? `#k=${key}` : ''}`,
+		readLink(url) {
+			const [rest, frag = ''] = url.split('#');
+			return { token: new URLSearchParams(rest.split('?')[1] ?? '').get('t'), key: new URLSearchParams(frag).get('k') };
+		},
+		/** What a chat app that cuts a link at `#` hands on. */
+		stripped: (url) => url.split('#')[0]
+	};
+})();
+
+const PEOPLE = { mama: 'Mama', papa: 'Papa', oma: 'Oma' };
+const PRESETS = {
+	bottle: { say: 'a bottle, 120 ml formula', fields: { type: 'bottle_feed', volume_ml: 120, contents: 'formula' } },
+	weight: { say: 'a weight, 5.4 kg', fields: { type: 'measurement', weight_g: 5400 } },
+	nappy: { say: 'a nappy, with the note "rash, call Dr. Marin"', fields: { type: 'nappy', pee: true, poop: true, note: 'rash, call Dr. Marin' } }
+};
+
+function freshWorld() {
+	const phone = (label) => ({ label, member: null, key: null, lost: false });
+	return {
+		clock: 0, ids: 0,
+		server: { household: null, members: [], links: [], revisions: [] },
+		devices: { mama: phone("Mama's phone"), papa: phone("Papa's phone"), oma: phone("Oma's phone"), fresh: phone('A new phone') },
+		post: [], kept: null, stolen: false,
+		last: 'Nothing has happened yet. The operator starts by minting a Founding Link.'
+	};
+}
+
+const memberOf = (w, d) => w.server.members.find((m) => m.id === w.devices[d].member && !m.removed) ?? null;
+const memberNamed = (w, name) => w.server.members.find((m) => m.name === name) ?? null;
+const linkFor = (w, d) => w.post.find((l) => l.to === d) ?? null;
+const isParent = (w, d) => memberOf(w, d)?.role === 'parent';
+
+/** Null when the action is allowed, otherwise the reason it is not. */
+function refuse(w, a) {
+	const dev = a.d ? w.devices[a.d] : null;
+	if (dev?.lost && a.type !== 'find') return 'This phone is lost.';
+	switch (a.type) {
+		case 'mintFounding': return w.server.household || w.server.links.some((l) => l.kind === 'founding' && !l.claimed) ? 'There is already a Household or a Founding Link.' : null;
+		case 'open': return linkFor(w, a.d) ? null : 'No link has reached this phone.';
+		case 'log': return !memberOf(w, a.d) ? 'Not signed in.' : !dev.key ? 'Signed in, but this phone holds no key, so it cannot seal an Entry.' : null;
+		case 'invite': return !isParent(w, a.d) ? 'Only a signed-in Parent invites.' : !dev.key ? 'This phone holds no key to put in the link.' : memberNamed(w, PEOPLE[a.to]) ? `${PEOPLE[a.to]} already joined.` : linkFor(w, a.to) ? 'An Invite is already on its way.' : null;
+		case 'resend': return !memberOf(w, a.d) || !dev.key ? 'This phone needs to be signed in and hold the key.' : !memberOf(w, a.to) ? `${PEOPLE[a.to]} has not joined.` : w.devices[a.to].key ? `${PEOPLE[a.to]}'s phone already holds the key.` : null;
+		case 'remove': return !isParent(w, a.d) ? 'Only a signed-in Parent removes.' : !memberNamed(w, 'Oma') || memberNamed(w, 'Oma').removed ? 'Oma is not a Member.' : null;
+		case 'keep': return !dev.key ? 'This phone holds no key.' : w.kept ? 'Already kept.' : null;
+		case 'rescueFromPhone': return !memberOf(w, a.d) || !dev.key ? 'This phone needs to be signed in and hold the key.' : !memberNamed(w, PEOPLE[a.who]) ? `${PEOPLE[a.who]} is not a Member.` : linkFor(w, 'fresh') ? 'A link is already on its way to the new phone.' : null;
+		case 'rescueFromTerminal': return !memberNamed(w, 'Mama') ? 'There is no Household yet.' : linkFor(w, 'fresh') ? 'A link is already on its way to the new phone.' : null;
+		case 'useKept': return !w.kept ? 'Nobody kept a recovery link.' : !memberOf(w, a.d) ? 'Sign this phone in first: the recovery link carries the key, not a way in.' : dev.key ? 'This phone already holds the key.' : null;
+		case 'lose': return dev.member || dev.key ? null : 'Nothing on this phone to lose.';
+		case 'steal': return !memberNamed(w, 'Oma')?.removed ? 'Remove Oma first.' : w.stolen ? 'Already done.' : null;
+	}
+	return null;
+}
+
+async function write(w, d, kind, entity, fields) {
+	const id = `r${++w.ids}`;
+	const { clear, secret } = Sealing.split(fields);
+	const sealed = await Sealing.seal(w.devices[d].key, `${w.server.household}|${entity}|${id}`, secret);
+	w.server.revisions.push({ id, kind, entity, clear, sealed, by: w.devices[d].member });
+}
+
+/** One action in, the next world out. Async only because the browser's crypto is. */
+async function step(world, a) {
+	if (refuse(world, a)) return world;
+	const w = structuredClone(world);
+	const dev = a.d ? w.devices[a.d] : null;
+	const token = () => `tok${++w.ids}`;
+	const send = (to, kind, url, note) => { w.post.push({ to, kind, url, note }); };
+	switch (a.type) {
+		case 'mintFounding': {
+			const t = token();
+			w.server.links.push({ token: t, kind: 'founding', claimed: false });
+			send('mama', 'Founding Link', Sealing.link('claim', t, null), 'mailed by the operator');
+			w.last = 'The operator minted a Founding Link and mailed it to Mama. It carries no key: the operator never has one.';
+			break;
+		}
+		case 'open': {
+			const mail = linkFor(w, a.d);
+			w.post = w.post.filter((l) => l !== mail);
+			const { token: t, key } = Sealing.readLink(mail.url);
+			if (!t) { // a key-only link
+				dev.key = key;
+				w.last = `${dev.label} opened a link that carries only the key. It can now read the log.`;
+				break;
+			}
+			const link = w.server.links.find((l) => l.token === t);
+			link.claimed = true;
+			if (link.kind === 'founding') {
+				w.server.household = 'h1';
+				w.server.members.push({ id: 'm1', name: 'Mama', role: 'parent', removed: false });
+				dev.member = 'm1';
+				dev.key = Sealing.newKey();
+				await write(w, a.d, 'baby', 'b1', { name: 'Mila', birth_date: '2026-09-01' });
+				w.last = "Mama claimed the Founding Link. Her phone made the Household's key itself and sealed the Baby's name with it. The server received the sealed name only.";
+			} else {
+				if (link.kind === 'invite') {
+					const id = `m${w.server.members.length + 1}`;
+					w.server.members.push({ id, name: link.name, role: link.role, removed: false });
+					dev.member = id;
+				} else dev.member = link.member;
+				dev.key = key;
+				w.last = key
+					? `${dev.label} claimed its link: signed in, and the key arrived in the part after #. It reads the whole log.`
+					: `${dev.label} claimed its link and is signed in, but the link carried no key. Everything it pulls from the server is sealed.`;
+			}
+			break;
+		}
+		case 'log': {
+			const p = PRESETS[a.what];
+			await write(w, a.d, 'entry', `e${++w.ids}`, { ...p.fields, baby_id: 'b1', occurred_at: `03:${String(10 + ++w.clock * 7).slice(-2)}` });
+			w.last = `${dev.label} logged ${p.say}. The server learned the kind and the time, nothing else.`;
+			break;
+		}
+		case 'invite': {
+			const t = token();
+			w.server.links.push({ token: t, kind: 'invite', name: PEOPLE[a.to], role: a.to === 'papa' ? 'parent' : 'caregiver', claimed: false });
+			const url = Sealing.link('claim', t, dev.key);
+			send(a.to, 'Invite', a.strip ? Sealing.stripped(url) : url, a.strip ? 'sent through an app that cut the link at #' : 'sent in a chat');
+			w.last = a.strip
+				? `Mama invited ${PEOPLE[a.to]}, but the chat app cut the link at #. The key did not travel.`
+				: `Mama invited ${PEOPLE[a.to]}. Her phone put the key in the link itself; the server minted the token and never saw the key.`;
+			break;
+		}
+		case 'resend':
+			send(a.to, 'Key link', Sealing.link('key', null, dev.key), 'shown as a QR code, or sent again');
+			w.last = `${dev.label} made a link that carries only the key, for ${PEOPLE[a.to]}'s phone.`;
+			break;
+		case 'remove':
+			memberNamed(w, 'Oma').removed = true;
+			w.last = "Mama removed Oma. The server refuses Oma's phone from now on. Her phone still holds the key and what it had already pulled.";
+			break;
+		case 'keep':
+			w.kept = Sealing.link('key', null, dev.key);
+			w.last = 'Mama kept the recovery link: sent to herself, or printed. It carries the key and nothing else.';
+			break;
+		case 'rescueFromPhone': {
+			const t = token();
+			w.server.links.push({ token: t, kind: 'rescue', member: memberNamed(w, PEOPLE[a.who]).id, claimed: false });
+			send('fresh', 'Rescue Link', Sealing.link('claim', t, dev.key), `minted on ${dev.label}`);
+			w.last = `${dev.label} minted a Rescue Link for ${PEOPLE[a.who]}'s new phone. It carries the key, like an Invite.`;
+			break;
+		}
+		case 'rescueFromTerminal': {
+			const t = token();
+			w.server.links.push({ token: t, kind: 'rescue', member: 'm1', claimed: false });
+			send('fresh', 'Rescue Link', Sealing.link('claim', t, null), "minted at the operator's terminal");
+			w.last = 'The operator minted a Rescue Link for Mama at the terminal. The operator has no key, so the link has none.';
+			break;
+		}
+		case 'useKept':
+			dev.key = Sealing.readLink(w.kept).key;
+			w.last = `${dev.label} opened the recovery link. The key is back and the whole log reads again.`;
+			break;
+		case 'lose':
+			w.devices[a.d] = { ...dev, member: null, key: null, lost: true };
+			w.last = `${dev.label} is gone, and with it its copy of the key.`;
+			break;
+		case 'steal':
+			w.stolen = true;
+			w.last = 'Oma, removed, got hold of a copy of the database. Her phone still has the key from her Invite.';
+			break;
+	}
+	return w;
+}
+
+/** What one phone can show: every row opened if it holds the key. */
+async function viewOf(w, d, evenIfRefused = false) {
+	const dev = w.devices[d];
+	if (!evenIfRefused && !memberOf(w, d)) return null;
+	const rows = [];
+	for (const r of w.server.revisions) {
+		let secret = null;
+		if (dev.key) secret = await Sealing.open(dev.key, `${w.server.household}|${r.entity}|${r.id}`, r.sealed).catch(() => null);
+		rows.push({ ...r, secret });
+	}
+	return rows;
+}
+</script>
+
+<script>
+/* ── The page. Throwaway. ───────────────────────────────────────────────── */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const KINDS = { bottle_feed: 'Bottle', measurement: 'Measurement', nappy: 'Nappy' };
+let world = freshWorld();
+
+const A = {
+	mint: { type: 'mintFounding' },
+	open: (d) => ({ type: 'open', d }),
+	log: (d, what) => ({ type: 'log', d, what }),
+	invite: (to, strip = false) => ({ type: 'invite', d: 'mama', to, strip }),
+	resend: (to) => ({ type: 'resend', d: 'mama', to }),
+	remove: { type: 'remove', d: 'mama' },
+	keep: { type: 'keep', d: 'mama' },
+	rescuePapa: { type: 'rescueFromPhone', d: 'mama', who: 'papa' },
+	terminal: { type: 'rescueFromTerminal' },
+	useKept: { type: 'useKept', d: 'fresh' },
+	lose: (d) => ({ type: 'lose', d }),
+	steal: { type: 'steal' }
+};
+
+const FREE = [
+	['The operator', [['Mint a Founding Link and mail it to Mama', A.mint], ['Mint a Rescue Link for Mama at the terminal', A.terminal]]],
+	["Mama's phone", [['Open the link', A.open('mama')], ['Log a bottle', A.log('mama', 'bottle')], ['Log a weight', A.log('mama', 'weight')], ['Invite Papa', A.invite('papa')], ['Invite Oma', A.invite('oma')], ['Invite Oma through an app that cuts links at #', A.invite('oma', true)], ["Send the key again to Oma's phone", A.resend('oma')], ['Remove Oma', A.remove], ['Keep the recovery link', A.keep], ["Mint a Rescue Link for Papa's new phone", A.rescuePapa], ['Lose this phone', A.lose('mama')]]],
+	["Papa's phone", [['Open the link', A.open('papa')], ['Log a nappy with a note', A.log('papa', 'nappy')], ['Lose this phone', A.lose('papa')]]],
+	["Oma's phone", [['Open the link', A.open('oma')], ['Log a bottle', A.log('oma', 'bottle')], ['Oma, once removed, gets a copy of the database', A.steal]]],
+	['A new phone', [['Open the link', A.open('fresh')], ['Open the recovery link', A.useKept], ['Log a bottle', A.log('fresh', 'bottle')]]]
+];
+
+const START = [['The operator mints a Founding Link', A.mint], ['Mama opens it', A.open('mama')], ['Mama logs a bottle', A.log('mama', 'bottle')]];
+const SCENARIOS = [
+	{ name: 'An ordinary week', about: 'Founding, logging, inviting Papa. Watch the server panel: it never holds a name, an amount or a note.',
+	  steps: [...START, ['Mama invites Papa', A.invite('papa')], ['Papa opens the Invite', A.open('papa')], ['Papa logs a nappy with a note', A.log('papa', 'nappy')], ['Mama logs a weight', A.log('mama', 'weight')]],
+	  verdict: 'Nothing changed for the family: one link in, as today. The server knows a nappy was logged at a certain time, not the note about the doctor.' },
+	{ name: 'The chat app cuts the link', about: 'Mama invites Oma through an app that drops everything after #. Oma gets in but reads nothing.',
+	  steps: [...START, ['Mama invites Oma, through an app that cuts links at #', A.invite('oma', true)], ['Oma opens it', A.open('oma')], ["Mama sends the key again to Oma's phone", A.resend('oma')], ['Oma opens the key link', A.open('oma')]],
+	  verdict: 'Needs a decision: what does a signed-in phone without a key show, and how does the key get there afterwards? A QR code from another phone would work. Whether real apps cut links at all is ticket 03.' },
+	{ name: 'One phone lost', about: "Papa's phone falls in a lake. Mama's phone still holds the key.",
+	  steps: [...START, ['Mama invites Papa', A.invite('papa')], ['Papa opens the Invite', A.open('papa')], ['Papa loses his phone', A.lose('papa')], ["Mama mints a Rescue Link for Papa's new phone", A.rescuePapa], ['The new phone opens it', A.open('fresh')]],
+	  verdict: 'Fine. A Rescue Link minted on a phone carries the key, exactly like an Invite.' },
+	{ name: 'Every phone lost, recovery link kept', about: 'Mama kept the recovery link. Then her only phone is lost. The operator can let her back in, but only her own link makes the log readable.',
+	  steps: [...START, ['Mama keeps the recovery link', A.keep], ['Mama loses her phone', A.lose('mama')], ['The operator mints a Rescue Link at the terminal', A.terminal], ['The new phone opens it', A.open('fresh')], ['The new phone opens the recovery link', A.useKept]],
+	  verdict: 'Works, in two steps: the operator gives the way in, the family brings the key. This is the one new thing a family has to do, and it is ticket 04.' },
+	{ name: 'Every phone lost, nothing kept', about: "The same, but nobody kept the recovery link. This is the price of the operator not being able to read the log.",
+	  steps: [...START, ['Mama loses her phone', A.lose('mama')], ['The operator mints a Rescue Link at the terminal', A.terminal], ['The new phone opens it', A.open('fresh')]],
+	  verdict: 'The log is gone for good. Nobody on earth holds the key. Today the operator could rescue this Household; under encryption nobody can. Ticket 04 decides how hard the app pushes a family to keep the link.' },
+	{ name: 'A removed Member', about: 'Oma is removed. The server shuts her out, but the key is still on her phone and in her chat history.',
+	  steps: [...START, ['Mama invites Oma', A.invite('oma')], ['Oma opens the Invite', A.open('oma')], ['Mama removes Oma', A.remove], ['Mama logs a weight', A.log('mama', 'weight')], ['Oma gets a copy of the database', A.steal]],
+	  verdict: 'Removal alone keeps Oma out, as today. Only together with a stolen database does her old key matter, and then it opens everything, including what was logged after she left. Whether removal should replace the key is ticket 08.' }
+];
+let tab = 0, at = 0;
+
+function sealedText(s) { return `🔒 ${esc(s.c.slice(0, 28))}… (${Math.round(s.c.length * 0.75)} bytes)`; }
+function urlHtml(url) { const [a, b] = url.split('#'); return `<span class="url">${esc(a)}${b ? `<b>#${esc(b.slice(0, 14))}…</b>` : ''}</span>`; }
+function sayRow(r) {
+	if (!r.secret) return `<span class="sealed">🔒 cannot be read without the key</span>`;
+	if (r.kind === 'baby') return `Baby <b>${esc(r.secret.name)}</b>, born ${esc(r.secret.birth_date)}`;
+	const s = r.secret, bits = [];
+	if (s.volume_ml) bits.push(`${s.volume_ml} ml ${s.contents}`);
+	if (s.weight_g) bits.push(`${s.weight_g / 1000} kg`);
+	if (s.pee || s.poop) bits.push([s.pee && 'pee', s.poop && 'poop'].filter(Boolean).join(' and '));
+	if (s.note) bits.push(`note: “${esc(s.note)}”`);
+	return `${KINDS[r.clear.type]} at ${r.clear.occurred_at}: <b>${bits.join(', ')}</b>`;
+}
+
+async function render() {
+	const w = world;
+	$('last').textContent = w.last;
+
+	const s = w.server;
+	$('server').innerHTML = !s.household && !s.links.length ? '<p>Nothing yet.</p>' : `
+		<h3>Members</h3><p>${s.members.map((m) => `<span class="chip">${esc(m.name)} · ${m.role}${m.removed ? ' · removed' : ''}</span>`).join('') || '—'}
+		<span class="sealed">Whether names stay readable is ticket 02.</span></p>
+		<h3>The log</h3>
+		<table><tr><th>Row</th><th>Readable: kind and time</th><th>Sealed: everything else</th></tr>
+		${s.revisions.map((r) => `<tr><td>${r.id}</td><td>${r.kind === 'baby' ? 'A Baby exists' : `${KINDS[r.clear.type]} at ${r.clear.occurred_at}`}</td><td class="sealed">${sealedText(r.sealed)}</td></tr>`).join('') || '<tr><td colspan="3">—</td></tr>'}</table>
+		<h3 style="margin-top:10px">Links</h3><p>${s.links.map((l) => `<span class="chip">${l.kind}${l.claimed ? ' · used' : ''} · key: never seen</span>`).join('') || '—'}</p>`;
+
+	const cards = [];
+	for (const [d, dev] of Object.entries(w.devices)) {
+		const m = memberOf(w, d), view = await viewOf(w, d);
+		const refused = dev.member && !m;
+		cards.push(`<div class="card${dev.lost ? ' gone' : ''}"><h3>${esc(dev.label)}${dev.lost ? ' (lost)' : ''}</h3>
+			<span class="chip ${m ? 'yes' : 'no'}">${m ? `signed in as ${esc(m.name)}` : refused ? 'refused by the server' : 'not signed in'}</span>
+			<span class="chip ${dev.key ? 'yes' : 'no'}">${dev.key ? 'holds the key' : 'no key'}</span>
+			${view ? `<ul>${view.map((r) => `<li>${sayRow(r)}</li>`).join('') || '<li>The log is empty.</li>'}</ul>` : ''}
+			${m && !dev.key ? '<div class="notice">Signed in, but everything is sealed and nothing can be logged.</div>' : ''}
+			${d === 'oma' && w.stolen ? `<div class="notice"><b>With the stolen database and her old key, Oma reads:</b><ul>${(await viewOf(w, 'oma', true)).map((r) => `<li>${sayRow(r)}</li>`).join('')}</ul></div>` : ''}
+		</div>`);
+	}
+	$('devices').innerHTML = cards.join('');
+
+	$('post').innerHTML = (w.post.map((l) => `<p><b>${l.kind}</b> for ${esc(w.devices[l.to].label)}, ${esc(l.note)}<br>${urlHtml(l.url)}</p>`).join('')
+		+ (w.kept ? `<p><b>Recovery link</b>, kept by Mama<br>${urlHtml(w.kept)}</p>` : '')) || '<p>None.</p>';
+
+	$('free').innerHTML = FREE.map(([who, list], i) => `<div class="who">${who}</div>` + list.map(([label, a], j) => {
+		const why = refuse(w, a);
+		return `<button data-free="${i},${j}" ${why ? `disabled title="${esc(why)}"` : ''}>${label}</button>`;
+	}).join('')).join('');
+
+	$('tabs').innerHTML = SCENARIOS.map((sc, i) => `<button data-tab="${i}" aria-selected="${i === tab}">${sc.name}</button>`).join('');
+	const sc = SCENARIOS[tab];
+	$('scenario').innerHTML = `<p>${sc.about}</p>` + sc.steps.map(([label], i) =>
+		`<button class="${i === at ? 'step' : ''}" data-step="${i}" ${i === at ? '' : 'disabled'}>${i + 1}. ${label}${i < at ? ' ✓' : ''}</button>`).join('')
+		+ (at >= sc.steps.length ? `<div class="notice"><b>What to notice:</b> ${sc.verdict}</div>` : '');
+}
+
+async function act(a) { world = await step(world, a); await render(); }
+
+document.addEventListener('click', async (e) => {
+	const b = e.target.closest('button');
+	if (!b || b.disabled) return;
+	if (b.dataset.free) { const [i, j] = b.dataset.free.split(',').map(Number); await act(FREE[i][1][j][1]); }
+	else if (b.dataset.tab) { tab = Number(b.dataset.tab); at = 0; world = freshWorld(); await render(); }
+	else if (b.dataset.step) { await act(SCENARIOS[tab].steps[at][1]); at++; await render(); }
+	else if (b.id === 'reset') { world = freshWorld(); at = 0; await render(); }
+});
+render();
+</script>
+</body>
+</html>
