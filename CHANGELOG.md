@@ -9,6 +9,8 @@ release moves that section under its version number.
 
 ## [Unreleased]
 
+## [1.45.0] - 2026-12-27
+
 ### Added
 
 - The foods of a saved meal can be corrected in its sheet: add one, remove one,
