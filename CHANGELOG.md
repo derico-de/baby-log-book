@@ -14,6 +14,11 @@ release moves that section under its version number.
 - The glossary defines the Contact Address: the one email a hosted Household
   gives at sign-up, for service mail only and never a way in.
 
+### Fixed
+
+- A sheet no longer disappears behind the on-screen keyboard: it stands on it
+  and fits the room above.
+
 ## [1.43.0] - 2026-10-29
 
 ### Changed

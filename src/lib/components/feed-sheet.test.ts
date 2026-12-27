@@ -404,3 +404,42 @@ describe('food mode', () => {
 		expect(sleep?.ended_at).toBe(NOW);
 	});
 });
+
+/* The keyboard lies over the page, so the sheet has to move out from under it. */
+describe('the sheet above the on-screen keyboard', () => {
+	class FakeViewport extends EventTarget {
+		scale = 1;
+		offsetTop = 0;
+		height = window.innerHeight;
+	}
+	let view: FakeViewport;
+
+	beforeEach(() => {
+		view = new FakeViewport();
+		Object.defineProperty(window, 'visualViewport', { configurable: true, value: view });
+	});
+	afterEach(() => {
+		delete (window as unknown as Record<string, unknown>).visualViewport;
+	});
+
+	function resize(fields: Partial<FakeViewport>): CSSStyleDeclaration {
+		Object.assign(view, fields);
+		view.dispatchEvent(new Event('resize'));
+		flushSync();
+		return host.querySelector<HTMLElement>('.sheet')!.style;
+	}
+
+	it('stands on the keyboard, fits the room above it, and comes down with it', () => {
+		open();
+		const height = window.innerHeight - 300;
+		expect(resize({ height }).bottom).toBe('300px');
+		expect(resize({ height }).maxHeight).toBe(`${height * 0.9}px`);
+		expect(resize({ height, offsetTop: 200 }).bottom).toBe('100px');
+		expect(resize({ height: window.innerHeight, offsetTop: 0 }).bottom).toBe('');
+	});
+
+	it('stays put for a browser bar', () => {
+		open();
+		expect(resize({ height: window.innerHeight - 56 }).bottom).toBe('');
+	});
+});

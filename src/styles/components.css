@@ -817,6 +817,9 @@
 		   dismiss by. */
 		max-height: 90%;
 		overflow-y: auto;
+		/* A flick past the end of the sheet stops there instead of scrolling the
+		   timeline behind it. */
+		overscroll-behavior: contain;
 	}
 	@keyframes slideup {
 		from {
