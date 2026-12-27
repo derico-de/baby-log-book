@@ -334,9 +334,10 @@ export function deleteEntry(w: Writer, entryId: string): Promise<string> {
 
 /* --- reference data --------------------------------------------------- */
 
-/** The Household's growing catalogue. A Caregiver logging a Meal may add to it. */
-export async function addFood(w: Writer, name: string): Promise<string> {
-	const id = randomId();
+/** The Household's growing catalogue. A Caregiver logging a Meal may add to it.
+    The feed sheet names the id itself, because the Meal it is about to log
+    already refers to the new Food by it. */
+export async function addFood(w: Writer, name: string, id = randomId()): Promise<string> {
 	await write(w, 'food', id, { name });
 	return id;
 }

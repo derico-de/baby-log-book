@@ -14,8 +14,25 @@ release moves that section under its version number.
 - The glossary defines the Contact Address: the one email a hosted Household
   gives at sign-up, for service mail only and never a way in.
 
+### Changed
+
+- Entering solid food offers what she ate last, in place of the first eight
+  foods of the alphabet, and the rest of the catalogue is one tap away. A
+  tapped food stays where it was, and a second tap takes it back.
+- Typing a food finds it without its accents (`Mohre` and `Moehre` for
+  `Möhre`), from the middle of its name, and past a typo. Enter takes the
+  highlighted answer, and the keyboard stays up for the next food.
+- A food on the meal is one row with its amounts beside it and its reaction
+  behind a tap. It can be removed again, an amount can be taken back, and Save
+  stays in reach however many foods there are.
+- A new food enters the catalogue when the meal is saved, so removing it or
+  cancelling the meal leaves no misspelling behind.
+
 ### Fixed
 
+- A food still in the input when Save is pressed is no longer dropped: one
+  typed out in full is saved with the meal, and anything less is put on the
+  meal to be looked at first.
 - A sheet no longer disappears behind the on-screen keyboard: it stands on it
   and fits the room above.
 

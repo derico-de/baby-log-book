@@ -9,7 +9,7 @@ import { app } from '$client/state.svelte';
 import { ReplicaDb } from '$client/db';
 import { logBreastFeed, startSleep } from '$client/mutate';
 import type { Writer } from '$client/mutate';
-import type { Baby, BottleFeedPayload, Household, MealPayload, MemberRecord } from '$domain/types';
+import type { Baby, BottleFeedPayload, Entry, Food, Household, MealPayload, MemberRecord } from '$domain/types';
 import FeedSheet from './FeedSheet.svelte';
 import { landed } from './test-wait';
 
@@ -30,11 +30,13 @@ const mum: MemberRecord = {
 
 let host: HTMLElement;
 let mounted: Record<string, unknown> | null = null;
+let closed = 0;
 
 function open(asleep = false): void {
+	closed = 0;
 	mounted = mount(FeedSheet, {
 		target: host,
-		props: { asleep, onclose: () => {} }
+		props: { asleep, onclose: () => (closed += 1) }
 	}) as Record<string, unknown>;
 	flushSync();
 }
@@ -331,17 +333,75 @@ describe('food mode', () => {
 
 	const settle = landed;
 
-	/** Types a new Food's name and taps the Add “…” chip the query reveals. */
-	async function addNewFood(name: string): Promise<void> {
+	function openFood(asleep = false): void {
+		open(asleep);
+		tab('Food').click();
+		flushSync();
+	}
+
+	/** Puts Foods in the catalogue, and a Meal in the log for each group, the
+	    first group eaten last. */
+	function known(names: string[], ...eaten: string[][]): void {
+		app.foods = names.map((name): Food => ({ id: `f-${name}`, household_id: 'h1', name, deleted_at: null }));
+		app.entries = eaten.map(
+			(meal, index) =>
+				({
+					id: `past-${index}`,
+					household_id: 'h1',
+					baby_id: 'b1',
+					type: 'meal',
+					occurred_at: NOW - (index + 1) * 60 * 60_000,
+					ended_at: null,
+					recording_zone: BERLIN,
+					note: null,
+					payload: { foods: meal.map((name) => ({ food_id: `f-${name}`, amount: null, reaction: null })) },
+					logged_by: 'mum',
+					logged_at: NOW,
+					edited_by: null,
+					edited_at: null,
+					deleted_at: null,
+					merged_into: null
+				}) as Entry
+		);
+	}
+
+	function type(text: string): void {
 		const input = fieldInput('Add a food');
-		input.value = name;
+		input.value = text;
 		input.dispatchEvent(new Event('input', { bubbles: true }));
 		flushSync();
-		const chip = [...host.querySelectorAll<HTMLButtonElement>('.chip')].find((b) => b.textContent?.includes(name));
-		if (!chip) throw new Error(`no Add chip for ${name}`);
-		chip.click();
-		await settle(async () => (await db.foods.toArray()).some((f) => f.name === name));
 	}
+
+	function press(key: string): void {
+		fieldInput('Add a food').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+		flushSync();
+	}
+
+	const texts = (selector: string) =>
+		[...host.querySelectorAll(selector)].map((el) => el.textContent?.replace(/\s+/g, ' ').trim());
+	const chips = () => texts('.known .chip');
+	const answers = () => texts('[role="option"]');
+	const onTheMeal = () => texts('.plate .name');
+
+	function tap(label: string): void {
+		const button = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+			(b) => (b.getAttribute('aria-label') ?? b.textContent?.replace(/\s+/g, ' ').trim()) === label
+		);
+		if (!button) throw new Error(`no button labelled ${label}`);
+		button.click();
+		flushSync();
+	}
+
+	/** Types a new Food's name and taps the offer to add it. */
+	function addNewFood(name: string): void {
+		type(name);
+		tap(`Add “${name}”`);
+	}
+
+	const savedMeal = async () => {
+		await settle(async () => (await db.entries.toArray()).some((e) => e.type === 'meal'));
+		return (await db.entries.toArray()).find((e) => e.type === 'meal')?.payload as MealPayload | undefined;
+	};
 
 	function save(): void {
 		host.querySelector<HTMLButtonElement>('[data-primary="1"]')?.click();
@@ -354,12 +414,9 @@ describe('food mode', () => {
 	}
 
 	it('saves a Meal with the picked Food and amount, as plain data the replica accepts', async () => {
-		open();
-		tab('Food').click();
-		flushSync();
-		await addNewFood('Banane');
-		tab('Lots').click();
-		flushSync();
+		openFood();
+		addNewFood('Banane');
+		tap('Lots');
 		save();
 		await settle(async () => (await db.entries.toArray()).some((e) => e.type === 'meal'));
 		const foods = await db.foods.toArray();
@@ -374,10 +431,8 @@ describe('food mode', () => {
 
 	it('back-dated before the running Sleep, a Meal leaves the Sleep running — she ate, then went down', async () => {
 		const sleepId = await seedRunningSleep(NOW - 30 * 60_000); /* 15:30 Berlin */
-		open(true);
-		tab('Food').click();
-		flushSync();
-		await addNewFood('Brei');
+		openFood(true);
+		addNewFood('Brei');
 		const time = fieldInput('Time');
 		time.value = '15:00'; /* before she went down */
 		time.dispatchEvent(new Event('input', { bubbles: true }));
@@ -393,15 +448,186 @@ describe('food mode', () => {
 
 	it('inside the running Sleep, a Meal marks her awake at its Occurred At, and says so beforehand', async () => {
 		const sleepId = await seedRunningSleep(NOW - 30 * 60_000);
-		open(true);
-		tab('Food').click();
-		flushSync();
-		await addNewFood('Brei');
+		openFood(true);
+		addNewFood('Brei');
 		expect(host.textContent).toContain('marked awake from');
 		save();
 		await settle(async () => (await db.entries.get(sleepId))?.ended_at != null);
 		const sleep = await db.entries.get(sleepId);
 		expect(sleep?.ended_at).toBe(NOW);
+	});
+
+	describe('with nothing typed', () => {
+		const CATALOGUE = ['Apfel', 'Birne', 'Couscous', 'Dattel', 'Erbsen', 'Feige', 'Gurke', 'Hirse', 'Ingwer', 'Joghurt', 'Kiwi'];
+
+		it('offers what she ate last first, and the rest of the catalogue behind one tap', () => {
+			known(CATALOGUE, ['Kiwi', 'Joghurt'], ['Hirse']);
+			openFood();
+			expect(chips()).toEqual(['Joghurt', 'Kiwi', 'Hirse', 'Apfel', 'Birne', 'Couscous', 'Dattel', 'Erbsen', '3 more']);
+			tap('3 more');
+			expect(chips().slice(8)).toEqual(['Feige', 'Gurke', 'Ingwer']);
+		});
+
+		it('leaves every chip where it was when one is picked, and a second tap takes it back', () => {
+			known(CATALOGUE, ['Kiwi']);
+			openFood();
+			const before = chips();
+			tap('Kiwi');
+			expect(chips()).toEqual(before);
+			expect(onTheMeal()).toEqual(['Kiwi']);
+			tap('Kiwi');
+			expect(onTheMeal()).toEqual([]);
+		});
+
+		it('says how it works while the catalogue is empty', () => {
+			openFood();
+			expect(host.textContent).toContain('Next time it is here to tap.');
+		});
+	});
+
+	describe('typing', () => {
+		it('finds a Food without its accents, and Enter takes it instead of adding a second one', async () => {
+			known(['Möhre', 'Mais']);
+			openFood();
+			type('mohr');
+			expect(answers()).toEqual(['Möhre', 'Add “mohr”']);
+			press('Enter');
+			expect(onTheMeal()).toEqual(['Möhre']);
+			expect(fieldInput('Add a food').value).toBe('');
+			save();
+			expect((await savedMeal())?.foods).toEqual([{ food_id: 'f-Möhre', amount: null, reaction: null }]);
+			expect(await db.foods.count()).toBe(0);
+		});
+
+		it('offers a Food that is only close, but Enter then adds what was typed', () => {
+			known(['Banane']);
+			openFood();
+			type('Bannane');
+			expect(answers()).toEqual(['Banane', 'Add “Bannane”']);
+			press('Enter');
+			expect(onTheMeal()).toEqual(['Bannane']);
+		});
+
+		it('does not offer to add a name the catalogue has', () => {
+			known(['Banane']);
+			openFood();
+			type(' banane ');
+			expect(answers()).toEqual(['Banane']);
+		});
+
+		it('says so when a Food is already on the Meal, and does not put it there twice', () => {
+			known(['Banane']);
+			openFood();
+			tap('Banane');
+			type('banane');
+			expect(answers()).toEqual(['Banane added']);
+			press('Enter');
+			expect(onTheMeal()).toEqual(['Banane']);
+		});
+
+		it('finds a new Food again before the Meal is saved', () => {
+			openFood();
+			addNewFood('Zucchini');
+			type('zucchini');
+			expect(answers()).toEqual(['Zucchini added']);
+		});
+
+		it('moves through the answers with the arrow keys', () => {
+			known(['Birne', 'Brokkoli']);
+			openFood();
+			type('b');
+			press('ArrowDown');
+			press('Enter');
+			expect(onTheMeal()).toEqual(['Brokkoli']);
+			type('b');
+			press('ArrowUp');
+			press('Enter');
+			expect(onTheMeal()).toEqual(['Brokkoli', 'b']);
+		});
+
+		it('clears on the first Escape and closes the sheet on the second', () => {
+			openFood();
+			type('ban');
+			press('Escape');
+			expect(fieldInput('Add a food').value).toBe('');
+			expect(closed).toBe(0);
+			press('Escape');
+			expect(closed).toBe(1);
+		});
+
+		it('keeps the keyboard up through a tap on a button, but not through one on the input', () => {
+			known(['Banane']);
+			openFood();
+			const down = (el: Element) => {
+				const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+				el.dispatchEvent(event);
+				return event.defaultPrevented;
+			};
+			expect(down(host.querySelector('.known .chip')!)).toBe(true);
+			expect(down(fieldInput('Add a food'))).toBe(false);
+		});
+	});
+
+	describe('a Food on the Meal', () => {
+		it('comes off again, and a new one leaves nothing in the catalogue', async () => {
+			known(['Banane']);
+			openFood();
+			tap('Banane');
+			addNewFood('Karrrotte');
+			tap('Remove Karrrotte');
+			expect(onTheMeal()).toEqual(['Banane']);
+			save();
+			await savedMeal();
+			expect(await db.foods.count()).toBe(0);
+		});
+
+		it('takes an amount back on a second tap', async () => {
+			known(['Banane']);
+			openFood();
+			tap('Banane');
+			tap('Some');
+			tap('Some');
+			save();
+			expect((await savedMeal())?.foods[0].amount).toBeNull();
+		});
+
+		it('takes a reaction, written under its own row', async () => {
+			known(['Banane']);
+			openFood();
+			tap('Banane');
+			host.querySelector<HTMLButtonElement>('.what')?.click();
+			flushSync();
+			const input = host.querySelector<HTMLInputElement>('.plate input')!;
+			input.value = 'red cheeks';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			flushSync();
+			save();
+			expect((await savedMeal())?.foods[0].reaction).toBe('red cheeks');
+		});
+	});
+
+	/* A name left in the input was dropped without a word when Save went by. */
+	describe('Save while a Food is still being typed', () => {
+		it('takes a name typed out in full along', async () => {
+			known(['Banane', 'Birne']);
+			openFood();
+			tap('Birne');
+			type('banane');
+			save();
+			expect((await savedMeal())?.foods.map((f) => f.food_id)).toEqual(['f-Birne', 'f-Banane']);
+		});
+
+		it('puts anything less on the Meal to be looked at, and saves on the next press', async () => {
+			known(['Banane']);
+			openFood();
+			type('ban');
+			save();
+			flushSync();
+			expect(onTheMeal()).toEqual(['Banane']);
+			expect(await db.entries.count()).toBe(0);
+			save();
+			expect((await savedMeal())?.foods.map((f) => f.food_id)).toEqual(['f-Banane']);
+		});
 	});
 });
 

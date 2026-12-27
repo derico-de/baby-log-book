@@ -24,9 +24,10 @@
 	import { loggedAt } from '$domain/time';
 	import { FORMULA_PRESETS } from '$domain/entries';
 	import { applyLeftoverInput } from './leftover';
-	import type { BottleContents, MealAmount, MealFood, Side } from '$domain/types';
+	import type { PickedFood } from '$domain/foods';
+	import type { BottleContents, Side } from '$domain/types';
 	import * as m from '$lib/paraglide/messages';
-	import Icon from './Icon.svelte';
+	import FoodPicker from './FoodPicker.svelte';
 	import Sheet from './Sheet.svelte';
 	import WhenRow from './WhenRow.svelte';
 
@@ -53,17 +54,16 @@
 	let note = $state('');
 	let time = $state(timeInputValue(app.now, app.zone));
 	let date = $state<string | null>(null);
-	let picked = $state<MealFood[]>([]);
+	let picked = $state<PickedFood[]>([]);
+	/** The Food still being typed. */
 	let foodQuery = $state('');
+	let picker = $state<FoodPicker>();
 	let busy = $state(false);
 
 	/* Two rows of four. The ceiling is a real bottle, not a round number: past
 	   180 ml the presets are what an older Baby actually takes, and anything the
 	   grid does not cover is still one tap away in the number field below. */
 	const QUICK_ML = [60, 90, 120, 150, 180, 210, 240, 270];
-	const AMOUNTS: MealAmount[] = ['tasted', 'some', 'lots'];
-	const amountLabel = (a: MealAmount) =>
-		a === 'tasted' ? m.amount_tasted() : a === 'some' ? m.amount_some() : m.amount_lots();
 
 	const baby = $derived(app.baby);
 	const runningSleep = $derived(app.runningSleep);
@@ -88,33 +88,11 @@
 	   the running one is a separate, earlier feed and leaves it alone). */
 	const willEndFeed = $derived(runningFeed != null && occurredAt >= runningFeed.occurred_at);
 
-	const matchingFoods = $derived.by(() => {
-		const query = foodQuery.trim().toLocaleLowerCase();
-		const chosen = new Set(picked.map((p) => p.food_id));
-		return app.liveFoods
-			.filter((f) => !chosen.has(f.id) && (query.length === 0 || f.name.toLocaleLowerCase().includes(query)))
-			.slice(0, 8);
-	});
-
-	const exactMatch = $derived.by(() => {
-		const query = foodQuery.trim().toLocaleLowerCase();
-		return query.length > 0 && app.liveFoods.some((f) => f.name.toLocaleLowerCase() === query);
-	});
-
-	function pickFood(id: string) {
-		picked = [...picked, { food_id: id, amount: null, reaction: null }];
-		foodQuery = '';
-	}
-
-	async function createFood() {
-		const name = foodQuery.trim();
-		if (name.length === 0) return;
-		const id = await app.log(async (w) => addFood(w, name), { clearsFilter: false });
-		if (id) pickFood(id);
-	}
+	const eating = $derived(picked.length > 0 || foodQuery.trim().length > 0);
 
 	async function save() {
 		if (!baby || busy) return;
+		if (mode === 'food' && picker?.settle() === false) return;
 		busy = true;
 		const at = occurredAt;
 		/* Captured before the write: once the new Feed lands it is itself the
@@ -141,7 +119,12 @@
 			id = await app.log((w) => logBottleFeed(w, { ...target, volumeMl: intake, contents }));
 		} else {
 			const sleep = runningSleep;
-			id = await app.log((w) => logMeal(w, { ...target, foods: picked }));
+			/* A new Food enters the catalogue here, ahead of the Meal that names
+			   it, so a Device never reads a Meal of a Food it has not heard of. */
+			id = await app.log(async (w) => {
+				for (const food of picked) if (food.isNew) await addFood(w, food.name, food.food_id);
+				return logMeal(w, { ...target, foods: picked });
+			});
 			if (sleep && asleep) {
 				/* Guard: only when the Occurred At falls inside the running Sleep. A
 				   back-dated Meal predating it is "she ate, then went down". */
@@ -227,52 +210,7 @@
 			{/if}
 		</div>
 	{:else}
-		<div class="field">
-			<label>
-				{m.sheet_food_add()}
-				<input type="text" bind:value={foodQuery} autocomplete="off" />
-			</label>
-			<div class="chips">
-				{#each matchingFoods as food (food.id)}
-					<button class="chip" type="button" onclick={() => pickFood(food.id)}>{food.name}</button>
-				{/each}
-				{#if foodQuery.trim().length > 0 && !exactMatch}
-					<button class="chip" type="button" onclick={createFood}>
-						<Icon name="plus" />
-						{m.sheet_food_new({ name: foodQuery.trim() })}
-					</button>
-				{/if}
-			</div>
-		</div>
-
-		{#each picked as chosen, index (chosen.food_id)}
-			<div class="field picked">
-				<strong>{app.foodName(chosen.food_id)}</strong>
-				<div class="seg" role="tablist" aria-label={m.sheet_amount()}>
-					{#each AMOUNTS as amount (amount)}
-						<button
-							type="button"
-							role="tab"
-							aria-selected={chosen.amount === amount}
-							onclick={() => {
-								picked = picked.map((p, i) => (i === index ? { ...p, amount } : p));
-							}}>{amountLabel(amount)}</button
-						>
-					{/each}
-				</div>
-				<label>
-					{m.sheet_reaction()} <small>({m.optional()})</small>
-					<input
-						type="text"
-						value={chosen.reaction ?? ''}
-						oninput={(event) => {
-							const value = event.currentTarget.value;
-							picked = picked.map((p, i) => (i === index ? { ...p, reaction: value || null } : p));
-						}}
-					/>
-				</label>
-			</div>
-		{/each}
+		<FoodPicker bind:this={picker} bind:picked bind:query={foodQuery} />
 	{/if}
 
 	<WhenRow bind:time bind:date bind:note />
@@ -292,9 +230,11 @@
 		</div>
 	{/if}
 
-	<div class="sheet-acts">
+	<!-- A Meal of many Foods is taller than the sheet, and Save stays in reach
+	     below it. -->
+	<div class="sheet-acts" class:pinned={mode === 'food'}>
 		<button type="button" onclick={onclose}>{m.cancel()}</button>
-		<button type="button" data-primary="1" onclick={save} disabled={busy || (mode === 'food' && picked.length === 0)}>
+		<button type="button" data-primary="1" onclick={save} disabled={busy || (mode === 'food' && !eating)}>
 			{m.save()}
 		</button>
 	</div>
@@ -310,13 +250,22 @@
 		gap: var(--sp-3);
 		align-items: end;
 	}
-	.picked {
-		border-top: 1px solid var(--line);
-		padding-top: var(--sp-3);
+	/* The sheet's bottom padding moves into the bar while it is pinned: left on
+	   the sheet, it is a strip below the buttons that the Foods show through. */
+	:global(.sheet:has(> .pinned)) {
+		padding-bottom: 0;
 	}
-	.picked strong {
-		display: block;
-		margin-bottom: var(--sp-2);
-		font-size: var(--fs-2);
+	.pinned {
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+		padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+		background: var(--surface);
+		box-shadow: 0 -1px 0 var(--line);
+	}
+	/* With the keyboard up there are some 300px left, and the answers need them
+	   more than Save does. */
+	:global(.sheet:has(input:focus)) > .pinned {
+		position: static;
 	}
 </style>
