@@ -9,6 +9,8 @@ release moves that section under its version number.
 
 ## [Unreleased]
 
+## [1.44.0] - 2026-12-27
+
 ### Added
 
 - The glossary defines the Contact Address: the one email a hosted Household
