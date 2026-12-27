@@ -13,7 +13,7 @@
 
 	   A new Food is written with the Meal, not when it is picked, so taking it
 	   off again leaves no misspelling in the catalogue. */
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { app } from '$client/state.svelte';
 	import { randomId } from '$client/id';
 	import { highlightParts } from '$domain/filter';
@@ -27,8 +27,13 @@
 		/** What stands in the input, so the sheet can tell that a Food is still
 		    being typed. */
 		query: string;
+		/** Starts with the way to the next Food behind a chip: a saved Meal is
+		    mostly opened to correct the Foods it has. */
+		folded?: boolean;
 	}
-	let { picked = $bindable(), query = $bindable() }: Props = $props();
+	let { picked = $bindable(), query = $bindable(), folded = false }: Props = $props();
+
+	let finding = $state(untrack(() => !folded || picked.length === 0));
 
 	/** Three rows of chips on a 360px phone. */
 	const RECENT = 8;
@@ -115,6 +120,15 @@
 	function remove(id: string) {
 		picked = picked.filter((p) => p.food_id !== id);
 		if (reactionOf === id) reactionOf = null;
+		/* With no Food left, the next one is all there is to do here. */
+		if (picked.length === 0) finding = true;
+	}
+
+	function find(event: MouseEvent) {
+		finding = true;
+		/* A tap leaves the keyboard down, because the chips may be enough. Whoever
+		   pressed a key to get here has lost the button they were on. */
+		if (event.detail === 0) void tick().then(() => input?.focus());
 	}
 
 	function toggle(food: Choice) {
@@ -271,6 +285,17 @@
 		</ul>
 	{/if}
 
+	{#if !finding}
+		<button class="chip" type="button" onclick={find}>
+			<Icon name="plus" />
+			{m.sheet_food_add()}
+		</button>
+	{:else}
+		<div {@attach folded && show}>{@render next()}</div>
+	{/if}
+</div>
+
+{#snippet next()}
 	<div class="finder" bind:this={finder}>
 		<label>
 			{m.sheet_food_add()}
@@ -364,7 +389,7 @@
 			</div>
 		{/if}
 	{/if}
-</div>
+{/snippet}
 
 <style>
 	.picker {
@@ -499,7 +524,7 @@
 	.known.rest {
 		margin-top: var(--sp-4);
 	}
-	.known .chip {
+	.picker .chip {
 		position: relative;
 		min-height: 40px;
 		max-width: 100%;
@@ -508,7 +533,7 @@
 	}
 	/* Drawn at 40px and tapped at 48: the target reaches halfway across the gap
 	   to the next chip. */
-	.known .chip::before {
+	.picker .chip::before {
 		content: '';
 		position: absolute;
 		inset: calc(var(--sp-1) * -1);

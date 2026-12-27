@@ -14,6 +14,7 @@
 import { randomId } from './id';
 import { applyLocal } from './apply';
 import { deviceId, deviceZone } from './device';
+import type { PickedFood } from '$domain/foods';
 import type { ReplicaDb } from './db';
 import type {
 	Activity,
@@ -340,6 +341,12 @@ export function deleteEntry(w: Writer, entryId: string): Promise<string> {
 export async function addFood(w: Writer, name: string, id = randomId()): Promise<string> {
 	await write(w, 'food', id, { name });
 	return id;
+}
+
+/** Writes the Foods a Meal is the first to name. Called ahead of the write that
+    names them, so a Device never reads a Meal of a Food it has not heard of. */
+export async function addNewFoods(w: Writer, picked: PickedFood[]): Promise<void> {
+	for (const food of picked) if (food.isNew) await addFood(w, food.name, food.food_id);
 }
 
 export function renameFood(w: Writer, foodId: string, name: string): Promise<string> {

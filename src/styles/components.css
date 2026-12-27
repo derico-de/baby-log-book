@@ -988,6 +988,34 @@
 		border-color: var(--accent);
 		color: var(--accent-ink);
 	}
+	/* A Meal of many Foods is taller than the sheet, and Save stays in reach
+	   below it. The sheet's bottom padding moves into the bar: left on the
+	   sheet, it is a strip below the buttons that the Foods show through. */
+	.sheet:has(> .pinned) {
+		padding-bottom: 0;
+		/* What is scrolled into view stops above the bar instead of behind it:
+		   the buttons, the bar's padding around them and its margin. */
+		scroll-padding-bottom: calc(52px + 2 * var(--sp-3) + var(--sp-4) + env(safe-area-inset-bottom, 0px));
+	}
+	.sheet-acts.pinned {
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+		/* Clear of its own line: whatever comes last above it, such as the
+		   question an old row asks, would otherwise sit on it. */
+		margin-top: var(--sp-3);
+		padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+		background: var(--surface);
+		box-shadow: 0 -1px 0 var(--line);
+	}
+	/* With the keyboard up there are some 300px left, and the answers need them
+	   more than Save does. */
+	.sheet:has(input:focus) {
+		scroll-padding-bottom: 0;
+	}
+	.sheet:has(input:focus) > .sheet-acts.pinned {
+		position: static;
+	}
 
 	/* ---- confirm dialog --------------------------------------------- */
 

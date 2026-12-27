@@ -18,13 +18,13 @@
 	   new feeding — the formula after the breast — ends the running Feed at the
 	   new one's Occurred At, said out loud by the same kind of inline line. */
 	import { app } from '$client/state.svelte';
-	import { endFeedForFeed, logBottleFeed, logBreastFeed, logMeal, markAwakeForMeal, addFood } from '$client/mutate';
+	import { addNewFoods, endFeedForFeed, logBottleFeed, logBreastFeed, logMeal, markAwakeForMeal } from '$client/mutate';
 	import { feedingDefault } from '$client/device';
 	import { clockTime, millilitres, timeInputValue } from '$lib/i18n/format';
 	import { loggedAt } from '$domain/time';
 	import { FORMULA_PRESETS } from '$domain/entries';
 	import { applyLeftoverInput } from './leftover';
-	import type { PickedFood } from '$domain/foods';
+	import { mealFoods, type PickedFood } from '$domain/foods';
 	import type { BottleContents, Side } from '$domain/types';
 	import * as m from '$lib/paraglide/messages';
 	import FoodPicker from './FoodPicker.svelte';
@@ -119,11 +119,9 @@
 			id = await app.log((w) => logBottleFeed(w, { ...target, volumeMl: intake, contents }));
 		} else {
 			const sleep = runningSleep;
-			/* A new Food enters the catalogue here, ahead of the Meal that names
-			   it, so a Device never reads a Meal of a Food it has not heard of. */
 			id = await app.log(async (w) => {
-				for (const food of picked) if (food.isNew) await addFood(w, food.name, food.food_id);
-				return logMeal(w, { ...target, foods: picked });
+				await addNewFoods(w, picked);
+				return logMeal(w, { ...target, foods: mealFoods(picked) });
 			});
 			if (sleep && asleep) {
 				/* Guard: only when the Occurred At falls inside the running Sleep. A
@@ -249,23 +247,5 @@
 		grid-template-columns: 1fr 1fr;
 		gap: var(--sp-3);
 		align-items: end;
-	}
-	/* The sheet's bottom padding moves into the bar while it is pinned: left on
-	   the sheet, it is a strip below the buttons that the Foods show through. */
-	:global(.sheet:has(> .pinned)) {
-		padding-bottom: 0;
-	}
-	.pinned {
-		position: sticky;
-		bottom: 0;
-		z-index: 1;
-		padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
-		background: var(--surface);
-		box-shadow: 0 -1px 0 var(--line);
-	}
-	/* With the keyboard up there are some 300px left, and the answers need them
-	   more than Save does. */
-	:global(.sheet:has(input:focus)) > .pinned {
-		position: static;
 	}
 </style>

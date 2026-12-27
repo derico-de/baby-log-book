@@ -17,6 +17,34 @@ export interface PickedFood extends MealFood {
 	isNew: boolean;
 }
 
+/** A saved Meal's Foods, as the picker takes them. */
+export function pickedFrom(foods: MealFood[], nameOf: (foodId: string) => string): PickedFood[] {
+	return foods.map((food) => ({ ...food, name: nameOf(food.food_id), isNew: false }));
+}
+
+/** The Foods as a Meal stores them. Built field by field: what the picker holds
+    is a reactive proxy, and IndexedDB's structured clone refuses a Proxy. */
+export function mealFoods(picked: PickedFood[]): MealFood[] {
+	return picked.map(({ food_id, amount, reaction }) => ({ food_id, amount, reaction: reaction?.trim() || null }));
+}
+
+/** Whether two lists say the same about the same Foods. The order says nothing,
+    so taking a Food off and putting it back is not a correction. */
+export function sameMealFoods(a: MealFood[], b: MealFood[]): boolean {
+	const said = new Map(b.map((food) => [food.food_id, food]));
+	return (
+		a.length === b.length &&
+		a.every((food) => {
+			const other = said.get(food.food_id);
+			return (
+				other != null &&
+				other.amount === food.amount &&
+				(other.reaction?.trim() || null) === (food.reaction?.trim() || null)
+			);
+		})
+	);
+}
+
 /** How a name answers a query, best first. */
 export const FOOD_RANK = {
 	/** The same name, give or take case, accents and spaces. */

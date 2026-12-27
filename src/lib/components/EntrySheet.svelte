@@ -21,7 +21,7 @@
 	   does (ADR-0045). */
 	import { untrack } from 'svelte';
 	import { app } from '$client/state.svelte';
-	import { correctEntry, deleteEntry, endFeedForFeed, logCopy, markAwakeForMeal } from '$client/mutate';
+	import { addNewFoods, correctEntry, deleteEntry, endFeedForFeed, logCopy, markAwakeForMeal } from '$client/mutate';
 	import { correctionAsksFirst } from '$domain/correction';
 	import { compareRevisions, foldEntity } from '$domain/revisions';
 	import {
@@ -36,6 +36,7 @@
 		length
 	} from '$lib/i18n/format';
 	import { FACET_OF } from '$domain/filter';
+	import { mealFoods, pickedFrom, sameMealFoods, type PickedFood } from '$domain/foods';
 	import { instantOnDate, sameMinute, wallTimeAtOrAfter } from '$domain/time';
 	import { copyable, intakeMl, isSession } from '$domain/entries';
 	import { applyLeftoverInput } from './leftover';
@@ -57,6 +58,7 @@
 	} from '$domain/types';
 	import * as m from '$lib/paraglide/messages';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import FoodPicker from './FoodPicker.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import Sheet from './Sheet.svelte';
 
@@ -96,6 +98,14 @@
 	/* Null on every row logged before the field existed — and it stays null
 	   unless someone says otherwise here, rather than being read as a nappy. */
 	let where = $state((opened.payload as NappyPayload).where ?? null);
+	/* A reaction shows hours after the Meal, so this is where most of them are
+	   written. A Food this Device has not received yet goes by the word for
+	   Food: its row still has to be there to keep. */
+	const eaten = opened.type === 'meal' ? (opened.payload as MealPayload).foods : [];
+	let picked = $state<PickedFood[]>(pickedFrom(eaten, (id) => app.foodName(id) || m.sheet_food()));
+	/** The Food still being typed. */
+	let foodQuery = $state('');
+	let picker = $state<FoodPicker>();
 	let busy = $state(false);
 	/* Read on open like the draft is, so a row that crosses the two-hour line
 	   while the sheet stands does not change the gesture under the thumb. */
@@ -122,6 +132,8 @@
 		startDate = dateInputValue(app.now, zone);
 		startTime = timeInputValue(app.now, zone);
 		endTime = '';
+		/* A reaction is what followed that one Meal (ADR-0045). */
+		picked = picked.map((food) => ({ ...food, reaction: null }));
 	}
 	if (untrack(() => copy && copyable(entry.type))) startCopy();
 
@@ -153,6 +165,14 @@
 	});
 	/* The nappy form's own rule: a nappy that held nothing is not an Entry. */
 	const copyReady = $derived(entry.type !== 'nappy' || pee || poop);
+	/* Nor is a Meal without a Food: taking the last one off is what Delete is
+	   for. A row that came without any can still have its other fields fixed. */
+	const mealReady = $derived(
+		entry.type !== 'meal' ||
+			picked.length > 0 ||
+			foodQuery.trim().length > 0 ||
+			(eaten.length === 0 && !copying)
+	);
 
 	$effect(() => {
 		const db = app.dbRef;
@@ -199,13 +219,6 @@
 
 	const detail = $derived.by(() => {
 		switch (entry.type) {
-			case 'meal':
-				return (entry.payload as MealPayload).foods
-					.map((f) => {
-						const name = mealFoodLabel(f, (id) => app.foodName(id));
-						return f.reaction && !copying ? `${name} — ${f.reaction}` : name;
-					})
-					.join(' · ');
 			case 'measurement': {
 				const p = entry.payload as MeasurementPayload;
 				return [
@@ -311,8 +324,15 @@
 			case 'where':
 				return WHERES.find(([v]) => v === value)?.[1]() ?? null;
 			case 'foods':
+				/* With the reactions, or a correction that only added one would read
+				   as the same list twice. */
 				return Array.isArray(value)
-					? value.map((f) => mealFoodLabel(f as MealFood, (id) => app.foodName(id))).join(', ')
+					? (value as MealFood[])
+							.map((food) => {
+								const label = mealFoodLabel(food, (id) => app.foodName(id));
+								return food.reaction ? `${label} — ${food.reaction}` : label;
+							})
+							.join(', ')
 					: null;
 			default:
 				return typeof value === 'string' && value.length > 0 ? value : null;
@@ -375,6 +395,7 @@
 			if (stated !== (p.consistency ?? null)) fields.consistency = stated;
 			if (where !== (p.where ?? null)) fields.where = where;
 		}
+		if (entry.type === 'meal' && !sameMealFoods(picked, eaten)) fields.foods = mealFoods(picked);
 		if (entry.type === 'milestone') {
 			const written = milestoneName.trim();
 			if (written.length > 0 && written !== (entry.payload as MilestonePayload).name) fields.name = written;
@@ -383,9 +404,9 @@
 		return fields;
 	}
 
-	/** What a copy carries: the draft as it stands, less what only ever
-	    belonged to the row it came from — a legacy bottle's stored leftover
-	    (ADR-0018) and a Meal's reactions, which are what followed that Meal. */
+	/** What a copy carries: the draft as it stands. A legacy bottle's stored
+	    leftover only ever belonged to the row it came from (ADR-0018), and a
+	    Meal's reactions left the draft when it became one. */
 	function copyPayload(): Record<string, unknown> {
 		switch (entry.type) {
 			case 'breast_feed':
@@ -393,14 +414,7 @@
 			case 'bottle_feed':
 				return { volume_ml: intake, contents };
 			case 'meal':
-				/* Field by field: IndexedDB's structured clone refuses a Proxy. */
-				return {
-					foods: (entry.payload as MealPayload).foods.map((f) => ({
-						food_id: f.food_id,
-						amount: f.amount,
-						reaction: null
-					}))
-				};
+				return { foods: mealFoods(picked) };
 			case 'nappy':
 				return { pee, poop, consistency: poop ? consistency : null, where };
 			case 'milestone':
@@ -419,16 +433,17 @@
 		const feed = feedToEnd;
 		const sleep = sleepToEnd;
 		const trimmed = note.trim();
-		await app.log((w) =>
-			logCopy(w, {
+		await app.log(async (w) => {
+			await addNewFoods(w, picked);
+			return logCopy(w, {
 				babyId: entry.baby_id,
 				type: entry.type,
 				occurredAt: at,
 				endedAt: endAt,
 				note: trimmed.length > 0 ? trimmed : null,
 				payload: copyPayload()
-			})
-		);
+			});
+		});
 		if (sleep) await app.edit((w) => markAwakeForMeal(w, sleep, at));
 		if (feed) await app.edit((w) => endFeedForFeed(w, feed, at));
 		busy = false;
@@ -437,6 +452,7 @@
 
 	async function save() {
 		if (busy) return;
+		if (picker?.settle() === false) return;
 		if (copying) return saveCopy();
 		const fields = changedFields();
 		/* Nothing to write closes the sheet, and asks nothing: reading an old row
@@ -450,7 +466,10 @@
 			return;
 		}
 		busy = true;
-		await app.edit((w) => correctEntry(w, entry.id, fields));
+		await app.edit(async (w) => {
+			await addNewFoods(w, picked);
+			return correctEntry(w, entry.id, fields);
+		});
 		busy = false;
 		onclose();
 	}
@@ -590,6 +609,8 @@
 				{/each}
 			</div>
 		{/if}
+	{:else if entry.type === 'meal'}
+		<FoodPicker bind:this={picker} bind:picked bind:query={foodQuery} folded />
 	{:else if entry.type === 'milestone'}
 		<label class="field">
 			{m.sheet_milestone_name()}
@@ -680,12 +701,12 @@
 		</p>
 	{/if}
 
-	<div class="sheet-acts">
+	<div class="sheet-acts" class:pinned={entry.type === 'meal'}>
 		<button type="button" onclick={onclose}>{m.cancel()}</button>
 		{#if entry.deleted_at == null && !copying}
 			<button type="button" onclick={() => (confirmingDelete = true)} disabled={busy}>{m.delete()}</button>
 		{/if}
-		<button type="button" data-primary="1" onclick={save} disabled={busy || (copying && !copyReady)}>
+		<button type="button" data-primary="1" onclick={save} disabled={busy || !mealReady || (copying && !copyReady)}>
 			{copying ? m.sheet_duplicate_save() : asked ? m.sheet_old_ask_save() : m.save()}
 		</button>
 	</div>

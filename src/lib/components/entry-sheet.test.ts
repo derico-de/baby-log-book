@@ -304,6 +304,16 @@ describe('the history of a corrected entry', () => {
 		expect(text).toContain('the consistency Hard → not set');
 	});
 
+	it('says which reaction was written down, not the same Foods twice', async () => {
+		app.foods = [{ id: 'f1', household_id: 'h1', name: 'Carrot', deleted_at: null }];
+		const foods = (reaction: string | null) => ({ foods: [{ food_id: 'f1', amount: 'lots' as const, reaction }] });
+		const text = await historyText(entryOf('meal', foods('red cheeks')), [
+			revision({ ...foods(null), occurred_at: NOW - 3600_000 }, NOW - 3000_000),
+			revision(foods('red cheeks'), NOW - 60_000)
+		]);
+		expect(text).toContain('Carrot (lots) → Carrot (lots) — red cheeks');
+	});
+
 	it('leaves the entry as it was logged without a before to show', async () => {
 		const text = await historyText(bottleEntry({ volume_ml: 120, leftover_ml: null, contents: 'formula' }), [
 			revision({ volume_ml: 120, leftover_ml: null, contents: 'formula', occurred_at: NOW - 3600_000 }, NOW - 3000_000)
@@ -473,6 +483,142 @@ describe('deleting an entry from the edit sheet', () => {
 	});
 });
 
+/* A Meal is corrected with the picker it was logged with. Its Foods are one
+   field, so a correction writes the whole list (spec §5.1). */
+describe('a meal row in the edit sheet', () => {
+	const mealEntry = () =>
+		entryOf('meal', {
+			foods: [
+				{ food_id: 'f1', amount: 'lots', reaction: null },
+				{ food_id: 'f2', amount: null, reaction: 'a little red' }
+			]
+		});
+
+	beforeEach(() => {
+		app.foods = ['Carrot', 'Yoghurt', 'Pear', 'Rice'].map((name, index) => ({
+			id: `f${index + 1}`,
+			household_id: 'h1',
+			name,
+			deleted_at: null
+		}));
+	});
+
+	const words = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim();
+	const rows = () => [...host.querySelectorAll('.plate .what')].map(words);
+	const primary = () => host.querySelector<HTMLButtonElement>('[data-primary="1"]')!;
+
+	function tap(label: string, index = 0): void {
+		const found = [...host.querySelectorAll<HTMLButtonElement>('button')].filter(
+			(b) => (b.getAttribute('aria-label') ?? words(b)) === label
+		)[index];
+		if (!found) throw new Error(`no button labelled ${label}`);
+		found.click();
+		flushSync();
+	}
+
+	function write(input: HTMLInputElement, value: string): void {
+		input.value = value;
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+	}
+
+	const corrections = () => db.revisions.where({ kind: 'entry', entity_id: 'e1' }).toArray();
+	const corrected = async () => (await corrections()).length > 0;
+
+	it('opens on what she ate, with the rest of the catalogue behind a tap', () => {
+		open(mealEntry());
+		expect(rows()).toEqual(['Carrot Reaction', 'Yoghurt a little red']);
+		expect(host.querySelector('.plate [aria-pressed="true"]')?.textContent?.trim()).toBe('Lots');
+		expect(host.querySelector('.known')).toBeNull();
+		tap('Add a food');
+		expect(host.querySelector('.known')?.textContent).toContain('Pear');
+	});
+
+	it('writes nothing when nothing was changed', async () => {
+		open(mealEntry());
+		await save();
+		expect(await db.revisions.count()).toBe(0);
+		expect(closes).toBe(1);
+	});
+
+	it('does not take a Food removed and put back for a correction', async () => {
+		open(entryOf('meal', { foods: [{ food_id: 'f1', amount: null, reaction: null }, { food_id: 'f3', amount: null, reaction: null }] }));
+		tap('Remove Carrot');
+		tap('Add a food');
+		tap('Carrot');
+		expect(rows()).toEqual(['Pear Reaction', 'Carrot Reaction']);
+		await save();
+		expect(await db.revisions.count()).toBe(0);
+	});
+
+	it('records an amount, a reaction and a removal as one correction', async () => {
+		open(mealEntry());
+		tap('Some');
+		host.querySelector<HTMLButtonElement>('.plate .what')?.click();
+		flushSync();
+		write(host.querySelector<HTMLInputElement>('.plate input')!, 'red cheeks ');
+		tap('Remove Yoghurt');
+		await save(corrected);
+		expect((await corrections()).map((r) => r.fields)).toEqual([
+			{ foods: [{ food_id: 'f1', amount: 'some', reaction: 'red cheeks' }] }
+		]);
+	});
+
+	it('adds a Food from the catalogue, and a new one together with the correction', async () => {
+		open(mealEntry());
+		tap('Add a food');
+		tap('Pear');
+		write(fieldInput('Add a food'), 'Mango');
+		tap('Add “Mango”');
+		expect(await db.foods.count()).toBe(0);
+		await save(corrected);
+
+		const [mango] = await db.foods.toArray();
+		expect(mango.name).toBe('Mango');
+		const { foods } = (await corrections())[0].fields as { foods: Array<{ food_id: string }> };
+		expect(foods.map((f) => f.food_id)).toEqual(['f1', 'f2', 'f3', mango.id]);
+	});
+
+	it('will not save a Meal of nothing, and offers the next Food right away', () => {
+		open(mealEntry());
+		tap('Remove Carrot');
+		tap('Remove Yoghurt');
+		expect(primary().disabled).toBe(true);
+		tap('Rice');
+		expect(primary().disabled).toBe(false);
+		expect(host.querySelector('.known')).not.toBeNull();
+	});
+
+	it('keeps a Food this Device has not received yet', async () => {
+		open(entryOf('meal', { foods: [{ food_id: 'elsewhere', amount: 'some', reaction: null }] }));
+		expect(rows()).toEqual(['Food Reaction']);
+		tap('Lots');
+		await save(corrected);
+		expect((await corrections())[0].fields.foods).toEqual([{ food_id: 'elsewhere', amount: 'lots', reaction: null }]);
+	});
+
+	it('still lets a Meal that came without Foods have its time corrected', async () => {
+		open(entryOf('meal', { foods: [] }));
+		write(fieldInput('Time'), '14:30');
+		await save(corrected);
+		expect(Object.keys((await corrections())[0].fields)).toEqual(['occurred_at']);
+	});
+
+	it('puts a half-typed Food on the Meal to be looked at before it asks or writes anything', async () => {
+		open({ ...mealEntry(), occurred_at: NOW - 5 * 3600_000 });
+		tap('Add a food');
+		write(fieldInput('Add a food'), 'pe');
+		await save();
+		expect(rows()).toHaveLength(3);
+		expect(host.textContent).not.toContain('This entry is from');
+		await save();
+		expect(host.textContent).toContain('This entry is from');
+		expect(await db.revisions.count()).toBe(0);
+		await save(corrected);
+		expect((await corrections())[0].fields.foods).toHaveLength(3);
+	});
+});
+
 /* Duplicate logs the row again as a new Entry: the values the sheet holds,
    timed now, and a Session's end left to be stated (ADR-0045). The row it
    came from is not touched. */
@@ -563,6 +709,25 @@ describe('duplicating an entry from its sheet', () => {
 			{ food_id: 'f1', amount: 'lots', reaction: null },
 			{ food_id: 'f2', amount: null, reaction: null }
 		]);
+	});
+
+	it('takes the Foods as they were changed in the draft, and leaves the row s own alone', async () => {
+		app.foods = [
+			{ id: 'f1', household_id: 'h1', name: 'Carrot', deleted_at: null },
+			{ id: 'f2', household_id: 'h1', name: 'Yoghurt', deleted_at: null }
+		];
+		open(entryOf('meal', { foods: [{ food_id: 'f1', amount: 'lots', reaction: null }] }));
+		duplicate();
+		button('Add a food')?.click();
+		flushSync();
+		button('Yoghurt')?.click();
+		flushSync();
+		await save(async () => (await copies()).length > 0);
+		expect((await copies())[0].fields.foods).toEqual([
+			{ food_id: 'f1', amount: 'lots', reaction: null },
+			{ food_id: 'f2', amount: null, reaction: null }
+		]);
+		expect(await onTheRow()).toHaveLength(0);
 	});
 
 	it('writes an old row s copy straight through: logging asks nothing', async () => {

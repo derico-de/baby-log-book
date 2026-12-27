@@ -9,6 +9,13 @@ release moves that section under its version number.
 
 ## [Unreleased]
 
+### Added
+
+- The foods of a saved meal can be corrected in its sheet: add one, remove one,
+  change an amount, or write down a reaction that showed hours later. The
+  history says what was there before, reactions included. A duplicated meal can
+  be changed the same way before it is logged.
+
 ## [1.44.0] - 2026-12-27
 
 ### Added
