@@ -167,10 +167,40 @@ export function dayLabel(dayKey: string, todayKey: string, yesterdayKey: string,
 	return dateFull(instant, zone);
 }
 
-/** `Bucharest` for `Europe/Bucharest` — the place a zone id names, which is
-    how a Member knows the clock a time is read on. */
+/** How the runtime names a zone at an instant, or null where it knows neither
+    the zone id nor the style. */
+function zonePart(zone: string, style: 'longGeneric' | 'shortOffset', instant: number): string | null {
+	try {
+		const parts = new Intl.DateTimeFormat(activeLocale(), { timeZone: zone, timeZoneName: style }).formatToParts(
+			new Date(instant)
+		);
+		return parts.find((part) => part.type === 'timeZoneName')?.value ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/** `Eastern European Time` for `Europe/Bucharest` — the time zone, in the
+    Member's language, which is how a Member knows the clock a time is read
+    on. The city in a zone id is only where the zone database files it: a
+    Household in Cluj is not in Bucharest, and it changes time zone, never
+    city. Falls back to that place where the runtime cannot name the zone. */
 export function zoneName(zone: string): string {
-	return (zone.split('/').pop() ?? zone).replace(/_/g, ' ');
+	return zonePart(zone, 'longGeneric', Date.now()) ?? (zone.split('/').pop() ?? zone).replace(/_/g, ' ');
+}
+
+/** The names of two zones whose clocks differ, made to read differently. One
+    name can cover two clocks: Cairo and Bucharest are both Eastern European
+    Time and change to summer time weeks apart. Each then carries its offset
+    at the instant, `Eastern European Time (GMT+2)`. */
+export function zoneNames(a: string, b: string, instant: number): [string, string] {
+	const [nameA, nameB] = [zoneName(a), zoneName(b)];
+	if (nameA !== nameB) return [nameA, nameB];
+	const withOffset = (name: string, zone: string) => {
+		const offset = zonePart(zone, 'shortOffset', instant);
+		return offset ? `${name} (${offset})` : name;
+	};
+	return [withOffset(nameA, a), withOffset(nameB, b)];
 }
 
 /** The label of a field that takes a clock time, naming the Household Zone

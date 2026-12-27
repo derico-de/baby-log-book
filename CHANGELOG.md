@@ -27,6 +27,9 @@ release moves that section under its version number.
   stays in reach however many foods there are.
 - A new food enters the catalogue when the meal is saved, so removing it or
   cancelling the meal leaves no misspelling behind.
+- The time zone prompt names the time zone, not a city: "Switch caretaking to
+  Central European Time?" instead of "Move caretaking to Rome?". Time fields
+  name it the same way.
 
 ### Fixed
 
@@ -35,6 +38,10 @@ release moves that section under its version number.
   meal to be looked at first.
 - A sheet no longer disappears behind the on-screen keyboard: it stands on it
   and fits the room above.
+- The time zone prompt no longer comes for a city on the household's own
+  clock, such as Vienna for a household in Berlin. Keeping the household's
+  time zone in one city keeps it in every city of that time zone, and someone
+  logging from such a city counts as logging from home.
 
 ## [1.43.0] - 2026-10-29
 

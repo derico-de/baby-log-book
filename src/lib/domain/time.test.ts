@@ -10,6 +10,7 @@ import {
 	offsetMinutes,
 	pastNight,
 	reachesNight,
+	sameClock,
 	sameMinute,
 	splitDuration,
 	wallPartsOf,
@@ -28,6 +29,26 @@ describe('offsetMinutes', () => {
 		expect(offsetMinutes(iso('2026-01-15T12:00:00Z'), BERLIN)).toBe(60);
 		expect(offsetMinutes(iso('2026-08-15T12:00:00Z'), BERLIN)).toBe(120);
 		expect(offsetMinutes(iso('2026-08-15T12:00:00Z'), 'UTC')).toBe(0);
+	});
+});
+
+describe('sameClock', () => {
+	it('holds for two cities of one time zone', () => {
+		expect(sameClock(BERLIN, 'Europe/Vienna', iso('2026-08-15T12:00:00Z'))).toBe(true);
+	});
+
+	it('fails for two zones an hour apart', () => {
+		expect(sameClock(BERLIN, BUCHAREST, iso('2026-08-15T12:00:00Z'))).toBe(false);
+	});
+
+	it('is read at the instant: Lagos keeps no summer time, Berlin does', () => {
+		expect(sameClock(BERLIN, 'Africa/Lagos', iso('2026-01-15T12:00:00Z'))).toBe(true);
+		expect(sameClock(BERLIN, 'Africa/Lagos', iso('2026-08-15T12:00:00Z'))).toBe(false);
+	});
+
+	it('takes a zone id this runtime does not know as another clock', () => {
+		expect(sameClock(BERLIN, 'Mars/Olympus_Mons', iso('2026-08-15T12:00:00Z'))).toBe(false);
+		expect(sameClock('Mars/Olympus_Mons', 'Mars/Olympus_Mons', iso('2026-08-15T12:00:00Z'))).toBe(true);
 	});
 });
 

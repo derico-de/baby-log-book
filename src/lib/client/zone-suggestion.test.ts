@@ -87,9 +87,26 @@ describe('the Household Zone suggestion', () => {
 		expect(app.zoneSuggestion).toBeNull();
 	});
 
+	/* Athens is another city, not another time zone: the Household's clock
+	   already reads what the phone's does. */
+	it('asks nothing in another city on the Household Zone\'s clock', async () => {
+		here.zone = 'Europe/Athens';
+		await app.trackZone();
+		expect(app.zoneSuggestion).toBeNull();
+		expect(app.zoneDiffers).toBe(false);
+	});
+
 	it('never asks again about a zone a Parent said to keep', async () => {
 		await app.trackZone();
 		await app.dismissZoneSuggestion();
+		await app.trackZone();
+		expect(app.zoneSuggestion).toBeNull();
+	});
+
+	it('never asks again in another city of a time zone a Parent said to keep', async () => {
+		await app.trackZone();
+		await app.dismissZoneSuggestion();
+		here.zone = 'Europe/Vienna';
 		await app.trackZone();
 		expect(app.zoneSuggestion).toBeNull();
 	});

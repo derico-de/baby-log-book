@@ -51,7 +51,7 @@
 	import type { MeasurementPayload } from '$domain/types';
 	import { EMPTY_FILTER } from '$domain/filter';
 	import { LOCALE_NAMES, LOCALES, switchLocale } from '$lib/i18n/locale.svelte';
-	import { dateAndTime, plural, targetDuration } from '$lib/i18n/format';
+	import { dateAndTime, plural, targetDuration, zoneNames } from '$lib/i18n/format';
 	import { DEFAULT_FEED_NOTICE_S, DEFAULT_SLEEP_NOTICE_S, type Activity, type Target, type Where } from '$domain/types';
 	import type { Locale } from '$lib/paraglide/runtime';
 	import * as m from '$lib/paraglide/messages';
@@ -485,14 +485,15 @@
 					<small class="hint">{m.settings_zone_hint()}</small>
 
 					{#if app.zoneSuggestion && isParent}
+						{@const [here, kept] = zoneNames(app.zoneSuggestion, household.zone, Date.now())}
 						<!-- Suggested, never applied: a layover must not move a Household. -->
 						<p class="notice">
-							{m.settings_zone_suggest({ zone: app.zoneSuggestion })}
+							{m.settings_zone_suggest({ zone: here })}
 							<button type="button" onclick={() => void app.moveToSuggestedZone()}
 								>{m.settings_zone_suggest_move()}</button
 							>
 							<button type="button" onclick={() => void app.dismissZoneSuggestion()}>
-								{m.settings_zone_suggest_keep({ zone: household.zone })}
+								{m.settings_zone_suggest_keep({ zone: kept })}
 							</button>
 						</p>
 					{/if}

@@ -6,7 +6,7 @@
 	   the hand. Tucked away in Settings, it read as the app being wrong. Here it
 	   says why, once, and either answer makes it go away. */
 	import { app } from '$client/state.svelte';
-	import { zoneName } from '$lib/i18n/format';
+	import { zoneNames } from '$lib/i18n/format';
 	import * as m from '$lib/paraglide/messages';
 
 	interface Props {
@@ -14,8 +14,9 @@
 	}
 	let { zone }: Props = $props();
 
-	const here = $derived(zoneName(zone));
-	const household = $derived(zoneName(app.zone));
+	/* Time zones, not the cities in their ids: the phone is in Cluj or Munich,
+	   and what the Household would change is its clock. */
+	const [here, household] = $derived(zoneNames(zone, app.zone, Date.now()));
 </script>
 
 <div class="banner" role="region" aria-label={m.zone_banner_title({ zone: here })}>

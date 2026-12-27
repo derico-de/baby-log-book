@@ -15,7 +15,7 @@ import {
 	type HeaderState
 } from '$domain/targets';
 import { staleSleepState, type StaleState } from '$domain/sleep';
-import { addDays, dayBucketOf, type NightPeriod } from '$domain/time';
+import { addDays, dayBucketOf, sameClock, type NightPeriod } from '$domain/time';
 import { DEFAULT_DAY_START } from '$domain/types';
 import type { Baby, Entry, Food, Household, MemberRecord, Target } from '$domain/types';
 import { checkReplicaSchema, getMeta, META, replica, setMeta, type ReplicaDb } from './db';
@@ -111,9 +111,10 @@ class AppState {
 	}
 
 	/** Whether a time typed here speaks another clock than this Device's —
-	    the case a time field has to name its zone in (ADR-0048). */
+	    the case a time field has to name its zone in (ADR-0048). Another
+	    city on the same clock is not that case. */
 	get zoneDiffers(): boolean {
-		return this.zone !== deviceZone();
+		return !sameClock(this.zone, deviceZone(), Date.now());
 	}
 
 	get liveBabies(): Baby[] {
@@ -329,7 +330,11 @@ class AppState {
 	    waiting out a layover cost two days of wrong times (ADR-0048). Keeping
 	    the Household Zone silences it for that zone for good. Nothing is asked
 	    while another Member still logs from home: only this phone has moved,
-	    not caretaking (ADR-0049). */
+	    not caretaking (ADR-0049).
+
+	    A zone is its clock here, not its id. The Household changes time zone,
+	    not city, so a phone in Vienna asks a Berlin Household nothing, and
+	    keeping the Household Zone in Rome keeps it in Vienna too. */
 	async trackZone(): Promise<void> {
 		const db = this.db;
 		const household = this.household;
@@ -337,12 +342,13 @@ class AppState {
 		if (!db || !household || !memberId) return;
 
 		const zone = deviceZone();
-		if (zone === household.zone || caretakingStaysIn(household.zone, this.entries, memberId, Date.now())) {
+		const now = Date.now();
+		if (sameClock(zone, household.zone, now) || caretakingStaysIn(household.zone, this.entries, memberId, now)) {
 			this.zoneSuggestion = null;
 			return;
 		}
 		const dismissed = await getMeta<string[]>(db, META.zoneSuggestionDismissed, []);
-		this.zoneSuggestion = dismissed.includes(zone) ? null : zone;
+		this.zoneSuggestion = dismissed.some((kept) => sameClock(kept, zone, now)) ? null : zone;
 	}
 
 	/** Moving is not dismissing: the trip home asks about the home zone, and

@@ -672,7 +672,7 @@ describe('the time sheet', () => {
 	/* The test Device runs on UTC, the Household on Berlin (ADR-0048). */
 	it('names the clock a time is read on while the Device is elsewhere', () => {
 		const text = draw(TimeSheet, { title: 'Fell asleep', onsave: () => {}, onclose: () => {} });
-		expect(text).toContain('Time (Berlin)');
+		expect(text).toContain('Time (Central European Time)');
 	});
 
 	it('names no clock while the Device is where the Household is', () => {
@@ -684,11 +684,11 @@ describe('the time sheet', () => {
 });
 
 describe('the zone banner', () => {
-	it('asks to move caretaking, and says whose clock the times are on until then', () => {
-		const text = draw(ZoneBanner, { zone: 'Europe/Rome' });
-		expect(text).toContain('Move caretaking to Rome?');
-		expect(text).toContain('every time is shown and typed in Berlin time');
-		expect(text).toContain('Keep Berlin');
+	it('asks to switch caretaking to a time zone, and says whose clock the times are on until then', () => {
+		const text = draw(ZoneBanner, { zone: 'Europe/Bucharest' });
+		expect(text).toContain('Switch caretaking to Eastern European Time?');
+		expect(text).toContain('every time is shown and typed in Central European Time');
+		expect(text).toContain('Keep Central European Time');
 	});
 });
 

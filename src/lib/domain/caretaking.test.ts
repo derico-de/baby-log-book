@@ -31,6 +31,11 @@ describe('caretaking that stays in the Household Zone', () => {
 		expect(caretakingStaysIn(BERLIN, entries, 'dad', NOW)).toBe(true);
 	});
 
+	it('stays while another Member logs from another city on the same clock', () => {
+		const entries = [entry({ logged_by: 'mum', logged_at: NOW - H, recording_zone: 'Europe/Vienna' })];
+		expect(caretakingStaysIn(BERLIN, entries, 'dad', NOW)).toBe(true);
+	});
+
 	it('has moved once their latest Entry was logged elsewhere', () => {
 		const entries = [
 			entry({ logged_by: 'mum', logged_at: NOW - 3 * H, recording_zone: BERLIN }),

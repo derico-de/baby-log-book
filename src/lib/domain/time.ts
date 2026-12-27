@@ -68,6 +68,23 @@ export function offsetMinutes(instant: number, zone: string): number {
 	return Math.round((asUTC - Math.floor(instant / 1000) * 1000) / MINUTE);
 }
 
+/** Whether two zones read the same wall time at this instant.
+
+    A zone id names a city, and many cities keep one clock: `Europe/Vienna`
+    and `Europe/Berlin` are the same time zone under two names. Anything that
+    asks whether a Device or an Entry is "in another zone" means another
+    clock, so it compares offsets, never ids. An id this runtime does not
+    know counts as another clock, because an older Device can be handed a
+    Recording Zone its zone database has not heard of yet. */
+export function sameClock(a: string, b: string, instant: number): boolean {
+	if (a === b) return true;
+	try {
+		return offsetMinutes(instant, a) === offsetMinutes(instant, b);
+	} catch {
+		return false;
+	}
+}
+
 function matchesWall(instant: number, zone: string, want: Omit<WallParts, 's'>): boolean {
 	const p = wallPartsOf(instant, zone);
 	return p.y === want.y && p.m === want.m && p.d === want.d && p.h === want.h && p.mi === want.mi;
