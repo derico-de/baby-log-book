@@ -24,6 +24,7 @@ import {
 import type { Activity, Entry, Household, NappyPayload, PendingRevision, Target } from './types';
 import { isFeed, isHour } from './entries';
 import { classifySleep } from './sleep';
+import { feedRoundTotals } from './stats';
 
 /** The age table (spec §6.5) — seeds only, never re-applied. After twelve
     months solids take over and a feed target stops meaning anything. */
@@ -430,9 +431,13 @@ export interface SleepHeader {
 export interface HeaderState {
 	feed: FeedHeader;
 	sleep: SleepHeader;
+	/** What she has taken in today. `volumeMl` is null when no bottle today
+	    states an Intake, which is every day of a breastfed Baby. Feeds are
+	    rounds, as on the stats card. */
+	intake: { volumeMl: number | null; feeds: number; meals: number };
 	/** Counts are today's; `lastPoopAt` looks past the Day Start, because "she
 	    hasn't pooped since yesterday" is exactly the fact it exists to state. */
-	nappies: { total: number; pee: number; poop: number; lastPoopAt: number | null };
+	nappies: { pee: number; poop: number; lastPoopAt: number | null };
 }
 
 export interface HeaderInput {
@@ -557,9 +562,23 @@ export function headerState(input: HeaderInput): HeaderState {
 		}
 	}
 
-	/* --- nappies: a plain count, and deliberately no target -------------- */
+	/* --- intake: today's so far, and deliberately no target -------------- */
 	const today = dayBucketOf(now, dayStart, zone);
-	let total = 0;
+	/* One day of lead-in is enough to find the round a feed after the Day Start
+	   joined, and spares the header the whole log on every tick. */
+	const from = dayStartInstant(today, dayStart, zone) - MS.day;
+	const recent = mine.filter((e) => e.occurred_at >= from);
+	const intake: HeaderState['intake'] = { volumeMl: null, feeds: 0, meals: 0 };
+	for (const round of feedRoundTotals(recent, dayStart, zone)) {
+		if (round.key !== today) continue;
+		intake.feeds += 1;
+		if (round.volumeMl != null) intake.volumeMl = (intake.volumeMl ?? 0) + round.volumeMl;
+	}
+	for (const e of recent) {
+		if (e.type === 'meal' && dayBucketOf(e.occurred_at, dayStart, zone) === today) intake.meals += 1;
+	}
+
+	/* --- nappies: counted, and deliberately no target -------------------- */
 	let pee = 0;
 	let poop = 0;
 	let lastPoopAt: number | null = null;
@@ -568,12 +587,11 @@ export function headerState(input: HeaderInput): HeaderState {
 		const p = e.payload as NappyPayload;
 		if (p.poop && (lastPoopAt == null || e.occurred_at > lastPoopAt)) lastPoopAt = e.occurred_at;
 		if (dayBucketOf(e.occurred_at, dayStart, zone) !== today) continue;
-		total += 1;
 		if (p.pee) pee += 1;
 		if (p.poop) poop += 1;
 	}
 
-	return { feed, sleep, nappies: { total, pee, poop, lastPoopAt } };
+	return { feed, sleep, intake, nappies: { pee, poop, lastPoopAt } };
 }
 
 export { MS };

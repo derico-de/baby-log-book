@@ -215,6 +215,22 @@
 		color: var(--accent);
 		background: var(--accent-soft);
 	}
+	/* Drawn no taller than the row it stands in, so it adds nothing to the
+	   header's height, and tapped at the 48px floor. */
+	.head-actions .icon-btn {
+		position: relative;
+		width: var(--sp-6);
+		height: var(--sp-6);
+	}
+	.head-actions .icon-btn::before {
+		content: '';
+		position: absolute;
+		inset: calc((var(--sp-6) - var(--tap)) / 2);
+	}
+	.head-actions .icon-btn svg {
+		width: 20px;
+		height: 20px;
+	}
 
 	/* the live grid — sleep on the left, feed on the right, the numbers people
 	   check constantly. Each column is title, state line, due bar. The cell is

@@ -16,6 +16,14 @@ release moves that section under its version number.
   history says what was there before, reactions included. A duplicated meal can
   be changed the same way before it is logged.
 
+### Changed
+
+- The header says what she has taken in today, in place of the nappy count: the
+  millilitres from her bottles and the number of solid meals. A day without a
+  bottle counts its feeds instead.
+- The search icon in the header is smaller, which makes the header shorter. Its
+  tap area grows to the 48px the other controls have.
+
 ## [1.44.0] - 2026-12-27
 
 ### Added

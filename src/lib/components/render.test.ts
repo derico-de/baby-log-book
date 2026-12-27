@@ -194,13 +194,51 @@ describe('the sticky header', () => {
 		expect(Number(bar?.style.getPropertyValue('--p'))).toBeCloseTo(30 / 120);
 	});
 
-	it('counts today s nappies and states the last poop', () => {
+	it('states what she has taken in today: the bottles in millilitres, the meals by count', () => {
+		const bottle = (hoursAgo: number, volume_ml: number) =>
+			entry({
+				type: 'bottle_feed',
+				occurred_at: NOW - hoursAgo * 3600_000,
+				ended_at: NOW - hoursAgo * 3600_000 + 10 * 60_000,
+				payload: { volume_ml, contents: 'formula', leftover_ml: null }
+			});
+		app.entries = [
+			bottle(2, 150),
+			bottle(5, 170),
+			/* yesterday's */
+			bottle(20, 200),
+			entry({ type: 'meal', occurred_at: NOW - 3600_000, payload: { foods: [] } }),
+			entry({ type: 'meal', occurred_at: NOW - 4 * 3600_000, payload: { foods: [] } })
+		];
+		draw(LiveHeader, { onFilter: () => {} });
+		expect(host.querySelector('.due-quiet span')?.textContent).toBe('320 ml · 2 meals');
+	});
+
+	it('says today beside a single figure, which could be the last bottle otherwise', () => {
+		app.entries = [
+			entry({ type: 'bottle_feed', occurred_at: NOW - 3600_000, payload: { volume_ml: 150, contents: 'formula', leftover_ml: null } })
+		];
+		draw(LiveHeader, { onFilter: () => {} });
+		expect(host.querySelector('.due-quiet span')?.textContent).toBe('150 ml today');
+	});
+
+	it('counts the feeds of a day without a bottle, and says so before the first one', () => {
+		draw(LiveHeader, { onFilter: () => {} });
+		expect(host.querySelector('.due-quiet span')?.textContent).toBe('0 feeds today');
+		app.entries = [
+			entry({ type: 'breast_feed', occurred_at: NOW - 3600_000, ended_at: NOW - 50 * 60_000, payload: { side: 'left' } })
+		];
+		flushSync();
+		expect(host.querySelector('.due-quiet span')?.textContent).toBe('1 feed today');
+	});
+
+	it('states the last poop, and no nappy count', () => {
 		app.entries = [
 			entry({ type: 'nappy', occurred_at: NOW - 3600_000, payload: { pee: true, poop: false, consistency: null, where: null } }),
 			entry({ type: 'nappy', occurred_at: NOW - 7200_000, payload: { pee: true, poop: true, consistency: null, where: null } })
 		];
 		const text = draw(LiveHeader, { onFilter: () => {} });
-		expect(text).toContain('2 nappies');
+		expect(text).not.toContain('nappies');
 		expect(text).toContain('last poop today');
 	});
 

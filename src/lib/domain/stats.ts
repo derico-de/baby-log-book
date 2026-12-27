@@ -34,6 +34,37 @@ export const FEED_ROUND_GAP_MS = 15 * MS.minute;
     Naps — a Night Sleep never absorbs the nap that follows it. */
 export const NAP_GAP_MS = 30 * MS.minute;
 
+/** One round of feeding: the day it began on, and the Intake of its bottles
+    together. Null when no bottle in it states one. */
+export interface FeedRound {
+	key: string;
+	volumeMl: number | null;
+}
+
+/** Feeds are counted as rounds, not rows: a feed starting within
+    FEED_ROUND_GAP_MS of the previous feed's end joins its round. The round
+    counts once, on the day it began, and its volume is the sum of its bottles,
+    so breast-then-formula is one feed with one total. The header and the Feeds
+    card both read this, so their figures for today agree. */
+export function feedRoundTotals(entries: Entry[], dayStart: string, zone: string): FeedRound[] {
+	const feeds = entries.filter((e) => isFeed(e.type)).sort((a, b) => a.occurred_at - b.occurred_at);
+	const rounds: FeedRound[] = [];
+	let edge = -Infinity;
+	for (const e of feeds) {
+		if (e.occurred_at - edge >= FEED_ROUND_GAP_MS) {
+			rounds.push({ key: dayBucketOf(e.occurred_at, dayStart, zone), volumeMl: null });
+		}
+		edge = Math.max(edge, e.ended_at ?? e.occurred_at);
+		if (e.type !== 'bottle_feed') continue;
+		/* The Intake — what she drank (ADR-0018). A legacy bottle she left 30 ml
+		   of did not put 180 ml into her. */
+		const volume = intakeMl(e.payload as BottleFeedPayload);
+		const round = rounds[rounds.length - 1];
+		if (volume != null) round.volumeMl = (round.volumeMl ?? 0) + volume;
+	}
+	return rounds;
+}
+
 export type CardKind = 'feeds' | 'sleep' | 'nappies' | 'solids' | 'tummy';
 
 export interface DayBar {
@@ -245,29 +276,14 @@ export function statsFor(input: StatsInput): StatsCard[] {
 		}
 	}
 
-	/* Feeds are counted as rounds, not rows: a feed starting within
-	   FEED_ROUND_GAP_MS of the previous feed's end joins its round. The round
-	   counts once, on the day it began, and its volume is the sum of its
-	   bottles — so breast-then-formula is one feed with one total. */
-	const feeds = mine.filter((e) => isFeed(e.type)).sort((a, b) => a.occurred_at - b.occurred_at);
-	let roundKey = '';
-	let roundEdge = -Infinity;
-	for (const e of feeds) {
-		const newRound = e.occurred_at - roundEdge >= FEED_ROUND_GAP_MS;
-		if (newRound) roundKey = dayBucketOf(e.occurred_at, dayStart, zone);
-		roundEdge = Math.max(roundEdge, e.ended_at ?? e.occurred_at);
-		const target = inWindow.has(roundKey) ? acc : inPrevious.has(roundKey) ? previous : null;
+	for (const round of feedRoundTotals(mine, dayStart, zone)) {
+		const target = inWindow.has(round.key) ? acc : inPrevious.has(round.key) ? previous : null;
 		if (!target) continue;
-		if (newRound) bump(target.feeds, roundKey, 1);
+		bump(target.feeds, round.key, 1);
 		if (target === acc) hasFeed = true;
-		if (e.type === 'bottle_feed') {
-			/* The Intake — what she drank (ADR-0018). A legacy bottle she
-			   left 30 ml of did not put 180 ml into her. */
-			const volume = intakeMl(e.payload as BottleFeedPayload);
-			if (volume != null) {
-				bump(target.volume, roundKey, volume);
-				if (target === acc) hasBottle = true;
-			}
+		if (round.volumeMl != null) {
+			bump(target.volume, round.key, round.volumeMl);
+			if (target === acc) hasBottle = true;
 		}
 	}
 

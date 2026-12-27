@@ -33,7 +33,7 @@
 	       colour and the label turns to `overdue 20m`. No second colour,
 	       no red at 2h, no badge — escalation is nagging with extra steps. */
 	import { app } from '$client/state.svelte';
-	import { clockTime, dateShort, duration, plural } from '$lib/i18n/format';
+	import { clockTime, dateShort, duration, millilitres, plural } from '$lib/i18n/format';
 	import { ageInMonths, dayBucketOf } from '$domain/time';
 	import * as m from '$lib/paraglide/messages';
 	import Icon from './Icon.svelte';
@@ -96,6 +96,31 @@
 		if (feedAt == null) return sleepAt == null ? null : 'sleep';
 		if (sleepAt == null) return 'feed';
 		return feedAt <= sleepAt ? 'feed' : 'sleep';
+	});
+
+	/* `650 ml · 2 meals` — what she has taken in since the Day Start. The
+	   millilitres are the bottles'; a day without any counts its feeds instead,
+	   because the breast has no volume to state.
+
+	   One figure says `today`, or `150 ml` would read as the last bottle. Two
+	   figures are plainly a tally, and with the word the line would wrap on a
+	   360px phone in German and Romanian. */
+	const intake = $derived.by(() => {
+		if (!header) return '';
+		const { volumeMl, feeds, meals } = header.intake;
+		const parts: string[] = [];
+		if (volumeMl != null) parts.push(millilitres(volumeMl));
+		else if (feeds > 0 || meals === 0) {
+			parts.push(
+				plural(feeds, { one: m.header_feeds_one, few: m.header_feeds_few, other: m.header_feeds_other })
+			);
+		}
+		if (meals > 0) {
+			parts.push(
+				plural(meals, { one: m.header_meals_one, few: m.header_meals_few, other: m.header_meals_other })
+			);
+		}
+		return parts.length > 1 ? parts.join(' · ') : m.header_intake_today({ value: parts[0] });
 	});
 
 	/* `last poop today` — a reported fact against the day bucket, not calendar
@@ -234,13 +259,7 @@
 		</div>
 
 		<div class="due-quiet">
-			<span>
-				{plural(header.nappies.total, {
-					one: m.header_nappies_one,
-					few: m.header_nappies_few,
-					other: m.header_nappies_other
-				})}
-			</span>
+			<span>{intake}</span>
 			{#if lastPoop}
 				<span>{lastPoop}</span>
 			{/if}

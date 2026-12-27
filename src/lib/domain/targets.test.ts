@@ -16,6 +16,7 @@ import {
 	typicalFor,
 	MS
 } from './targets';
+import { statsFor, type FeedsSecondary } from './stats';
 import { wallToInstant } from './time';
 import type { Entry, Target } from './types';
 
@@ -488,7 +489,71 @@ describe('headerState', () => {
 		expect(h.sleep.progress).toBeCloseTo(80 / 120);
 	});
 
-	it('counts today s nappies, split, with no target of any kind', () => {
+	it('sums today s bottles by their Intake and counts the meals beside them', () => {
+		const bottle = (at: string, volume_ml: number | null, leftover_ml: number | null = null) =>
+			entry({
+				type: 'bottle_feed',
+				occurred_at: iso(at),
+				ended_at: iso(at) + 10 * 60_000,
+				payload: { volume_ml, contents: 'formula', leftover_ml }
+			});
+		const h = headerState({
+			...base,
+			entries: [
+				/* before the 05:00 boundary, so yesterday's */
+				bottle('2026-08-17T02:00:00Z', 200),
+				bottle('2026-08-17T06:00:00Z', 150),
+				/* a legacy row: 180 offered, 30 left (ADR-0018) */
+				bottle('2026-08-17T09:00:00Z', 180, 30),
+				/* nobody said how much was in it */
+				bottle('2026-08-17T12:00:00Z', null),
+				entry({ type: 'meal', occurred_at: iso('2026-08-16T10:00:00Z'), payload: { foods: [] } }),
+				entry({ type: 'meal', occurred_at: iso('2026-08-17T10:00:00Z'), payload: { foods: [] } })
+			]
+		});
+		expect(h.intake).toEqual({ volumeMl: 300, feeds: 3, meals: 1 });
+	});
+
+	it('states no volume for a day at the breast, only the rounds', () => {
+		const h = headerState({
+			...base,
+			entries: [
+				entry({ type: 'breast_feed', occurred_at: iso('2026-08-17T06:00:00Z'), ended_at: iso('2026-08-17T06:10:00Z') }),
+				/* the other side five minutes later: the same round */
+				entry({ type: 'breast_feed', occurred_at: iso('2026-08-17T06:15:00Z'), ended_at: iso('2026-08-17T06:25:00Z') }),
+				entry({ type: 'breast_feed', occurred_at: iso('2026-08-17T09:00:00Z'), ended_at: iso('2026-08-17T09:10:00Z') })
+			]
+		});
+		expect(h.intake).toEqual({ volumeMl: null, feeds: 2, meals: 0 });
+	});
+
+	it('agrees with the Feeds card on a round that runs across the Day Start', () => {
+		/* Breast at 04:50, formula at 05:05: one round, on the day it began. */
+		const entries = [
+			entry({ type: 'breast_feed', occurred_at: iso('2026-08-17T02:50:00Z'), ended_at: iso('2026-08-17T03:00:00Z') }),
+			entry({
+				type: 'bottle_feed',
+				occurred_at: iso('2026-08-17T03:05:00Z'),
+				ended_at: iso('2026-08-17T03:15:00Z'),
+				payload: { volume_ml: 90, contents: 'formula', leftover_ml: null }
+			}),
+			entry({
+				type: 'bottle_feed',
+				occurred_at: iso('2026-08-17T07:00:00Z'),
+				ended_at: iso('2026-08-17T07:10:00Z'),
+				payload: { volume_ml: 120, contents: 'formula', leftover_ml: null }
+			})
+		];
+		const h = headerState({ ...base, entries });
+		const card = statsFor({ entries, now, dayStart: '05:00', zone: BERLIN, night: null, babyId: 'b1' }).find(
+			(c) => c.kind === 'feeds'
+		)!;
+		expect(h.intake).toEqual({ volumeMl: 120, feeds: 1, meals: 0 });
+		expect(card.today).toBe(h.intake.feeds);
+		expect((card.secondary as FeedsSecondary).volumeMlToday).toBe(h.intake.volumeMl);
+	});
+
+	it('splits today s nappies, with no target of any kind', () => {
 		const h = headerState({
 			...base,
 			entries: [
@@ -510,11 +575,11 @@ describe('headerState', () => {
 				})
 			]
 		});
-		expect(h.nappies).toEqual({ total: 2, pee: 2, poop: 1, lastPoopAt: iso('2026-08-17T09:00:00Z') });
+		expect(h.nappies).toEqual({ pee: 2, poop: 1, lastPoopAt: iso('2026-08-17T09:00:00Z') });
 	});
 
 	it('remembers the last poop past the Day Start — the gap is the fact', () => {
-		// Today's count says 1 nappy and 0 poops; lastPoopAt still points at
+		// Today's count says 1 pee and 0 poops; lastPoopAt still points at
 		// yesterday's, because "she hasn't pooped since yesterday" is exactly
 		// what the header exists to state.
 		const h = headerState({
@@ -532,7 +597,7 @@ describe('headerState', () => {
 				})
 			]
 		});
-		expect(h.nappies.total).toBe(1);
+		expect(h.nappies.pee).toBe(1);
 		expect(h.nappies.poop).toBe(0);
 		expect(h.nappies.lastPoopAt).toBe(iso('2026-08-16T15:00:00Z'));
 	});
